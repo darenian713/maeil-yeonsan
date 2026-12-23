@@ -82,7 +82,8 @@ export function solve(day, cb) {
     const [name, msg] = MISTAKES[res.type];
     if (it.n >= MAX_TRIES) {
       it.v = vals; it.g = given(m, vals); finish('fail');
-      say(`<b>정답 풀이를 천천히 살펴봐요.</b><p class="cap" id="cap"></p><p class="soft">${it.role === 'review' ? '이 문제는 오답 노트에 그대로 남아 있어요.' : '이 문제는 오답 노트에 넣었어요.'} ${!cb.daily || cb.daily(it) ? '내일 비슷한 문제로 다시 만나요.' : '오답 노트에서 다시 풀 수 있어요.'}</p><div class="row" style="justify-content:flex-start"><button class="btn main" id="next">${day.items.some((x) => !x.st) ? '다음 문제' : '결과 보기'}</button><button class="btn" id="again">처음부터 다시</button></div>`);
+      say(`<b>정답 풀이를 천천히 살펴봐요.</b><ol class="ways" id="cap"></ol><p class="soft">${it.role === 'review' ? '이 문제는 오답 노트에 그대로 남아 있어요.' : '이 문제는 오답 노트에 넣었어요.'} ${!cb.daily || cb.daily(it) ? '내일 비슷한 문제로 다시 만나요.' : '오답 노트에서 다시 풀 수 있어요.'}</p><div class="row" style="justify-content:flex-start"><button class="btn main" id="next">${day.items.some((x) => !x.st) ? '다음 문제' : '결과 보기'}</button><button class="btn" id="again">처음부터 다시</button></div>`);
+      $('.side').classList.add('told');
       const play = () => playSolution($('#bd'), $('#cap'), it.p);
       $('#again').onclick = play; play();
       $('#next').onclick = () => solve(day, cb); $('#next').focus();

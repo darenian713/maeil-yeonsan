@@ -149,8 +149,20 @@ test('정답 풀이: 모든 칸이 순서대로 한 번씩 나오고, 말 속의
     assert.deepEqual([...cells].sort((a, b) => a - b), m.type === 'answer' ? [0] : v.map((x, i) => (x === '' ? -1 : i)).filter((i) => i >= 0), `${s} ${JSON.stringify(p)}`);
     for (const x of st) {
       assert.ok(x.say && !/undefined|NaN|null|Infinity/.test(x.say + (x.line || '')), `${s} ${x.say}`);
-      const eq = /(\d+(?: [+−×÷] \d+)+) = (\d+)/.exec(x.say); if (eq) { const t = eq[1].split(' ').map((c) => (/\d/.test(c) ? Number(c) : c)); let r = t[0]; for (let i = 1; i < t.length; i += 2) r = ops[t[i]](r, t[i + 1]); assert.equal(r, Number(eq[2]), x.say); }
+for (const eq of `${x.say}, ${x.more || ''}`.replaceAll('올라온 ', '').matchAll(/(?<![\d./])(\d[\d.]*(?: [+−×÷] \d[\d.]*)+) = (\d[\d.]*)(?!\/)/g)) { const t = eq[1].split(' ').map((c) => (/\d/.test(c) ? Number(c) : c)); let r = t[0]; for (let i = 1; i < t.length; i += 2) r = ops[t[i]](r, t[i + 1]); assert.ok(Math.abs(r - Number(eq[2].replace(/\.$/, ''))) < 1e-9, x.say); }
     }
     if (p.op === '=') assert.equal(reduce(p.text).at(-1), p.ans);
   } }
+});
+
+test('정답 풀이의 표시: 받아내림은 빗금과 작은 수, 받아올림은 다음 숫자 위', async () => {
+  const { stepsOf } = await import('../js/steps.js'), of = (p) => stepsOf(buildModel(p), p), show = (l = []) => l.map((x) => `${x.r},${x.c}:${x.slash ? '/' : ''}${x.t}`);
+  let st = of({ s: 's14', op: '-', a: 53, b: 6, dp: 1, text: '5.3 − 0.6' }); // 5에 빗금을 긋고 4, 3 위에 10
+  assert.deepEqual(st.map((x) => show(x.before)), [['0,1:/4', '0,2:10'], []]); assert.match(st[0].say, /일의 자리에서 1을 받아내리면 13 − 6 = 7/); assert.match(st[1].say, /남은 4 − 0 = 4/);
+  st = of({ s: 's2', op: '-', a: 503, b: 187 }); assert.deepEqual(show(st[0].before), ['0,1:/4', '0,2:/9', '0,3:10']); assert.deepEqual(st.slice(1).map((x) => show(x.before)), [[], []]);
+  st = of({ s: 's2', op: '-', a: 930, b: 776 }); assert.deepEqual(st.map((x) => show(x.before)), [['0,2:/2', '0,3:10'], ['0,1:/8', '0,2:/12'], []]);
+  st = of({ s: 's1', op: '+', a: 368, b: 275 }); assert.deepEqual(st.flatMap((x) => Object.values(x.after || {}).flatMap(show)), ['0,2:1', '0,1:1']);
+  st = of({ s: 's9', op: '×', a: 196, b: 79 }); assert.deepEqual(st.map((x) => Object.values(x.after).flatMap(show)), [['0,3:5', '0,2:8'], ['0,3:4', '0,2:6'], ['2,1:1']]);
+  st = of({ s: 's8', op: '÷', a: 416, b: 9 }); assert.deepEqual(st.map((x) => show(x.before)).filter((x) => x.length), [['1,1:/3', '1,2:10']]);
+  for (let k = 0, rng = rngOf('mk'); k < 3000; k++) { const p = makeProblem(['r1', 's2', 's14', 's15', 's8', 's11', 's26'][k % 7], rng); for (const x of stepsOf(buildModel(p), p)) for (const z of [...(x.before || []), ...Object.values(x.after || {}).flat()]) assert.ok(/^\d+$/.test(z.t) && z.c >= 0 && z.r >= 0, JSON.stringify([p, z])); }
 });
