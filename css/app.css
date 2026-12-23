@@ -108,7 +108,7 @@ button:disabled{cursor:default}
 .form .fq>*{display:grid;place-items:center;min-height:1.28em}.form .fq>:first-child{margin-bottom:.06em}.form .fq>:last-child{margin-top:.06em}
 .f.in{display:grid;place-items:center;font-size:1em;font-weight:750;min-width:1.75em;min-height:1.28em;padding:0 .22em!important;border-radius:.24em;background:var(--panel);color:var(--main)}.small .f.in{background:var(--bg)}
 .f.sel{box-shadow:inset 0 0 0 3px var(--main);background:var(--bg)}.f.bad{background:light-dark(#ffe1e4,#5c2230);color:var(--bad)}.f.bad.sel{box-shadow:inset 0 0 0 3px var(--bad)}.f.sol{color:var(--ink)}
-.pad .wide{grid-column:1/-1}
+.pad .two2{grid-column:span 2}
 .tools .btn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .side{background:var(--panel);padding:20px max(2vw,16px);display:flex;flex-direction:column;gap:16px;justify-content:space-between}
 .side .pad button{background:var(--bg)}.side .pad button:active{background:var(--main)}.side .pad .go{background:var(--main);color:var(--on);font-size:19px}.side .pad button:disabled{opacity:.4}
