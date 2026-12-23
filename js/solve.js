@@ -45,6 +45,12 @@ export function solve(day, cb) {
     keep(); draw();
   };
   let quick = false;
+  /** 화살표 키: 같은 줄의 옆 칸으로 */
+  const step = (d) => {
+    if (phase !== 'solve' || m.type !== 'grid') return;
+    const c = m.cells[sel], row = m.cells.map((x, i) => [x, i]).filter(([x]) => x.in && x.r === c.r && (x.c - c.c) * d > 0).sort((a, b) => (a[0].c - b[0].c) * d);
+    if (row.length) { sel = row[0][1]; draw(); }
+  };
   const finish = (st) => { it.st = st; phase = st === 'fail' ? 'fail' : 'done'; clock(); cb.judged(it, at); draw(); $$('.segs i')[at].className = `${st} at`; };
   function judge() {
     const res = check(m, vals);
@@ -69,13 +75,13 @@ export function solve(day, cb) {
     say(`<b>${res.quick ? '답이 달라요.' : msg}</b><p>${it.n >= 2 || res.quick ? res.hint : m.type === 'grid' ? '빨간 칸을 고쳐요.' : '다시 풀어 봐요.'}</p><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`, 'no');
   }
   $$('.pad button').forEach((b) => { b.onclick = () => press(b.dataset.k); });
-  document.onkeydown = (e) => { if (e.ctrlKey || e.metaKey || $('dialog')) return; if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'Enter' && e.target.id !== 'next') { e.preventDefault(); press('ok'); } };
+  document.onkeydown = (e) => { if (e.ctrlKey || e.metaKey || $('dialog')) return; if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') step(e.key === 'ArrowRight' ? 1 : -1); else if (e.key === 'Enter' && e.target.id !== 'next') { e.preventDefault(); press('ok'); } };
   $('#exit').onclick = () => { clock(); keep(); document.onkeydown = null; cb.exit(); };
   if ($('#quick')) $('#quick').onclick = () => { quick = true; sel = m.order.find((i) => m.cells[i].fin); say('<b>답 칸만 채우고 확인을 눌러요.</b><p>틀리면 칸에 차례로 풀어요.</p>'); draw(); };
   memo($('#memo'), () => pen);
   $('#pen').onclick = () => { pen = !pen; $('#memo').hidden = !pen && !$('#memo').dataset.used; $('#memo').style.pointerEvents = pen ? 'auto' : 'none'; $('#pen').setAttribute('aria-pressed', pen); $('#wipe').hidden = !pen; if (pen) $('#memo').fit(); };
   $('#wipe').onclick = () => { const c = $('#memo'); c.getContext('2d').clearRect(0, 0, c.width, c.height); };
-  if (it.n) { say(`<b>이어서 풀어요.</b><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`); } else say(m.type === 'grid' ? '<b>파란 칸부터 숫자를 넣어요.</b><p class="soft">다른 칸을 눌러 옮길 수도 있어요.</p>' : '<b>답을 넣고 확인을 눌러요.</b>');
+  if (it.n) { say(`<b>이어서 풀어요.</b><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`); } else say(m.type === 'grid' ? '<b>파란 칸부터 숫자를 넣어요.</b><p class="soft">고치고 싶은 칸을 누르면 그 칸으로 옮겨 가요.</p>' : '<b>답을 넣고 확인을 눌러요.</b>');
   draw();
 }
 /** 받아올림을 적는 메모. 저장하지 않는다 */
@@ -83,9 +89,19 @@ function memo(c) {
   let last = null;
   c.fit = () => { const r = c.getBoundingClientRect(), d = devicePixelRatio || 1; if (c.width === Math.round(r.width * d)) return; c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); };
   const pt = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
-  c.onpointerdown = (e) => { last = pt(e); c.dataset.used = 1; c.setPointerCapture(e.pointerId); };
-  c.onpointermove = (e) => { if (!last) return; const g = c.getContext('2d'), p = pt(e); g.strokeStyle = getComputedStyle(c).color; g.lineWidth = 3.5 * (devicePixelRatio || 1); g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p; };
-  c.onpointerup = c.onpointercancel = () => { last = null; };
+  // 톡 누르면 아래에 있는 칸을 고르고, 끌면 글씨를 쓴다
+  let from = null;
+  c.onpointerdown = (e) => { from = [e.clientX, e.clientY]; last = null; c.setPointerCapture(e.pointerId); };
+  c.onpointermove = (e) => {
+    if (!from) return;
+    if (!last) { if (Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 7) return; last = pt({ clientX: from[0], clientY: from[1] }); c.dataset.used = 1; }
+    const g = c.getContext('2d'), p = pt(e); g.strokeStyle = getComputedStyle(c).color; g.lineWidth = 3.5 * (devicePixelRatio || 1); g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p;
+  };
+  c.onpointerup = (e) => {
+    if (from && !last) { c.style.pointerEvents = 'none'; const under = document.elementFromPoint(e.clientX, e.clientY); c.style.pointerEvents = 'auto'; under?.closest('[data-i]')?.click(); }
+    from = last = null;
+  };
+  c.onpointercancel = () => { from = last = null; };
 }
 
 const MARK = { ok: '○', fixed: '△', fail: '×' }, WORD = { ok: '한 번에 맞힘', fixed: '고쳐서 맞힘', fail: '오답 노트' };
