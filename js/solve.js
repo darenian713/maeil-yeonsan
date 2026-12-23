@@ -1,5 +1,5 @@
 // 문제 풀이와 결과 화면
-import { $, $$, esc, app } from './ui.js';
+import { $, $$, esc, app, mem } from './ui.js';
 import { byId, stageName } from './stages.js';
 import { buildModel, emptyVals, check, solved, given, textOf, MISTAKES } from './calc.js';
 import { summary, MAX_TRIES } from './practice.js';
@@ -14,7 +14,7 @@ export function solve(day, cb) {
   const at = day.items.findIndex((x) => !x.st);
   if (at < 0) { cb.done(); return; }
   const it = day.items[at], m = buildModel(it.p), s = byId[it.p.s];
-  let vals = it.v || emptyVals(m), wrong = [], phase = 'solve', pen = false, tick = Date.now();
+  let vals = it.v || emptyVals(m), wrong = [], phase = 'solve', pen = mem.get('pen', false), tick = Date.now();
   let sel = m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : -1;
   const clock = () => { const n = Date.now(); day.ms += Math.min(n - tick, 120000); tick = n; };
   app().innerHTML = `<div class="bar"><button class="link" id="exit">그만하기</button>${segs(day, at)}<b>${at + 1} / ${day.items.length}</b></div>
@@ -78,11 +78,19 @@ export function solve(day, cb) {
   document.onkeydown = (e) => { if (e.ctrlKey || e.metaKey || $('dialog')) return; if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') step(e.key === 'ArrowRight' ? 1 : -1); else if (e.key === 'Enter' && e.target.id !== 'next') { e.preventDefault(); press('ok'); } };
   $('#exit').onclick = () => { clock(); keep(); document.onkeydown = null; cb.exit(); };
   if ($('#quick')) $('#quick').onclick = () => { quick = true; sel = m.order.find((i) => m.cells[i].fin); say('<b>답 칸만 채우고 확인을 눌러요.</b><p>틀리면 칸에 차례로 풀어요.</p>'); draw(); };
-  memo($('#memo'), () => pen);
-  $('#pen').onclick = () => { pen = !pen; $('#memo').hidden = !pen && !$('#memo').dataset.used; $('#memo').style.pointerEvents = pen ? 'auto' : 'none'; $('#pen').setAttribute('aria-pressed', pen); $('#wipe').hidden = !pen; if (pen) $('#memo').fit(); };
+  memo($('#memo'));
+  // 한번 켜면 끄기 전까지 다음 문제에서도 켜져 있다
+  const setPen = () => {
+    const c = $('#memo');
+    c.hidden = !pen && !c.dataset.used; c.style.pointerEvents = pen ? 'auto' : 'none';
+    $('#pen').setAttribute('aria-pressed', pen); $('#pen').textContent = pen ? '메모 펜 끄기' : '메모 펜'; $('#wipe').hidden = !pen;
+    if (pen) c.fit();
+  };
+  $('#pen').onclick = () => { pen = !pen; mem.set('pen', pen); setPen(); };
   $('#wipe').onclick = () => { const c = $('#memo'); c.getContext('2d').clearRect(0, 0, c.width, c.height); };
   if (it.n) { say(`<b>이어서 풀어요.</b><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`); } else say(m.type === 'grid' ? '<b>파란 칸부터 숫자를 넣어요.</b><p class="soft">고치고 싶은 칸을 누르면 그 칸으로 옮겨 가요.</p>' : '<b>답을 넣고 확인을 눌러요.</b>');
   draw();
+  setPen();
 }
 /** 받아올림을 적는 메모. 저장하지 않는다 */
 function memo(c) {
