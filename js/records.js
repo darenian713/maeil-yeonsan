@@ -14,7 +14,7 @@ export const stamp = (perfect, cls = '') => {
 };
 const pad = (n) => String(n).padStart(2, '0');
 /** days: [{date, score, total}] 다 푼 날만 */
-export function calendar(host, days) {
+export function calendar(host, days, extra = {}) {
   const now = new Date(), t = today(), by = Object.fromEntries(days.map((d) => [d.date, d]));
   let y = now.getFullYear(), mo = now.getMonth();
   const draw = () => {
@@ -22,7 +22,7 @@ export function calendar(host, days) {
     host.innerHTML = `<div class="calhead"><h2>${y}년 ${mo + 1}월</h2><span class="soft">도장 <b>${count}개</b></span><div><button class="nav" data-d="-1" aria-label="지난달">‹</button><button class="nav" data-d="1" aria-label="다음 달" ${key >= t.slice(0, 7) ? 'disabled' : ''}>›</button></div></div>
       <div class="cal">${[...'일월화수목금토'].map((w) => `<span class="dow">${w}</span>`).join('')}${'<span></span>'.repeat(first)}${Array.from({ length: len }, (_, i) => {
       const date = `${key}-${pad(i + 1)}`, d = by[date], perfect = d && d.score === d.total;
-      return `<div class="day ${date === t ? 'today' : ''}" ${d ? `title="${d.total}문제 가운데 ${d.score}문제를 한 번에 맞힘"` : ''}><span>${i + 1}</span>${d ? stamp(perfect) : ''}</div>`;
+      return `<div class="day ${date === t ? 'today' : ''}" ${d ? `title="${d.total}문제 가운데 ${d.score}문제를 한 번에 맞힘"` : ''}><span>${i + 1}</span>${d ? stamp(perfect) : ''}${extra[date] ? `<small title="더 푼 문제 ${extra[date]}개">+${extra[date]}</small>` : ''}</div>`;
     }).join('')}</div>`;
     $$('.nav', host).forEach((b) => { b.onclick = () => { const n = new Date(y, mo + Number(b.dataset.d), 1); y = n.getFullYear(); mo = n.getMonth(); draw(); }; });
   };

@@ -1,7 +1,7 @@
 // 반마다 서버 주소를 하나씩 넣는다. 모두 비어 있으면 체험용(이 기기에만 저장)으로 동작한다.
 // 이 파일은 공개되므로 비밀번호나 반 코드를 넣지 않는다.
 export const CONFIG = {
-  SERVER_VERSION: 3, // apps-script/Code.gs의 VERSION과 같은 수. Code.gs를 고치면 둘 다 올린다
+  SERVER_VERSION: 4, // apps-script/Code.gs의 VERSION과 같은 수. Code.gs를 고치면 둘 다 올린다
   SERVERS: {
     '3-1': '',
     '3-2': '',

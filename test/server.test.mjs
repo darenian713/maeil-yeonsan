@@ -175,3 +175,16 @@ test('예전 시트도 그대로 이어 쓴다: 첫 줄 이름, 하루 문제 �
   assert.equal(g.cls.count, 10); assert.equal(g.version, (await import('../js/config.js')).CONFIG.SERVER_VERSION); assert.deepEqual(g.stats, {}); assert.equal(sh('하루기록')[0][15], '계산별 기록'); assert.equal(sh('반')[0][6], '하루 문제 수');
   assert.equal(w.post({ action: 'record', teacher: w.teacher, no: 5 }).days.length, 1);
 });
+
+test('더 풀기: 하루 기록은 그대로 두고, 더 푼 수와 계산별 기록과 오답이 남는다', async () => {
+  const { makeDay, byType } = await import('../js/practice.js');
+  const w = ready(), token = w.post({ action: 'login', classId: '4-1', no: 5, pin: w.pin }).token, o = { date: '2027-02-10', classId: '4-1', no: 5, open: ['s6', 's20'], count: 5 };
+  const day = makeDay({ ...o, salt: '|a' }); assert.notDeepEqual(day.items, makeDay({ ...o, salt: '|b' }).items); assert.notDeepEqual(day.items, makeDay(o).items);
+  day.items.forEach((x, i) => { if (i < 4) x.st = i ? 'ok' : 'fail'; });
+  const note = { id: '2027-02-10-31', date: '2027-02-10', p: day.items[0].p, v: ['1'], g: '1', m: ['top'], fixed: '', rv: 0 }, save = (id, items = day.items, t = token) => w.post({ action: 'saveMore', token: t, more: { id, date: day.date, items, ms: 9000 }, notes: [note] });
+  let me = save('abcd1').me; me = save('abcd1').me; assert.deepEqual(me.extra, { '2027-02-10': 4 }); assert.equal(me.days.length, 0); assert.equal(me.notes.length, 1);
+  me = save('abcd2').me; assert.deepEqual(me.extra, { '2027-02-10': 8 });
+  const g = w.post({ action: 'getClass', teacher: w.teacher }); assert.deepEqual(g.extra, { 5: 8 }); assert.deepEqual(g.done, []); assert.deepEqual(g.stats[5][0], { date: day.date, t: byType(day.items) });
+  assert.deepEqual(w.post({ action: 'record', teacher: w.teacher, no: 5 }).extra, { '2027-02-10': 8 });
+  assert.equal(save('abcd3', []).error, 'bad_input'); assert.equal(save('../x').error, 'bad_input'); assert.equal(save('abcd4', day.items, w.teacher).error, 'unauthorized');
+});

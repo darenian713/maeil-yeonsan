@@ -60,10 +60,10 @@ button:disabled{cursor:default}
 .home{flex:1;display:grid;grid-template-columns:minmax(300px,2fr) 3fr}
 .hero{background:var(--c);color:#17172b;padding:clamp(24px,4vw,52px) max(4vw,16px);display:flex;flex-direction:column;gap:8px}
 .hero h2{font-size:clamp(20px,2.2vw,26px)}
-.sum{margin:auto 0;padding:20px 0;font-size:clamp(52px,8vw,104px);line-height:1.08;font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums;width:max-content;max-width:100%}
+.sum{margin:clamp(8px,7vh,80px) 0;padding:20px 0;font-size:clamp(52px,8vw,104px);line-height:1.08;font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums;width:max-content;max-width:100%}
 .sum.v>span{display:flex;justify-content:space-between;gap:.35em}.sum.v{border-bottom:5px solid}
 .sum.h{font-size:clamp(36px,5.2vw,68px)}
-.hero .btn{background:#17172b;color:#fff;min-height:60px;font-size:19px}.hero .btn:disabled{opacity:1;background:#17172b26;color:#17172b}
+.hero .btn{background:#17172b;color:#fff;min-height:60px;font-size:19px}.hero .btn.line{background:none;box-shadow:inset 0 0 0 2.5px #17172b;color:#17172b}.hero .btn.line:hover{background:#17172b1a}.hero .btn:disabled{opacity:1;background:#17172b26;color:#17172b}
 .way{padding:clamp(16px,2.4vw,32px) max(3vw,16px);display:flex;flex-direction:column;gap:18px;justify-content:space-between}
 .kinds{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:8px 18px}.kinds li{display:grid;grid-template-columns:46px 1fr;gap:10px;align-items:center;font-weight:650;font-size:15px;line-height:1.3}.kinds .rod{height:30px;border-radius:6px}
 
@@ -73,6 +73,7 @@ button:disabled{cursor:default}
 .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.dow{text-align:center;font-size:14px;color:var(--soft)}
 .day{height:clamp(46px,7.4vh,62px);border-radius:10px;background:var(--panel);position:relative;display:grid;place-items:center}
 .day>span{position:absolute;left:7px;top:3px;font-size:13px;font-weight:650;color:var(--soft)}
+.day small{position:absolute;left:6px;bottom:3px;font-size:12px;line-height:1;font-weight:800;color:var(--main);z-index:1;background:var(--panel);border-radius:4px;padding:1px 2px}
 .day.today{box-shadow:inset 0 0 0 2.5px var(--main)}.day.today>span{color:var(--main);font-weight:800}
 .stamp{display:block;object-fit:contain}.day .stamp{height:92%;width:auto;max-width:100%;transform:translateX(10%)}
 .cnt{background:var(--bad);color:var(--on);border-radius:9px;padding:0 7px;font-size:14px;margin-left:2px}
@@ -174,6 +175,12 @@ dialog form{display:grid;gap:18px;padding:24px}
 @media(max-width:560px){.day{height:62px}.day .stamp{height:40px;transform:none;align-self:end;margin-bottom:2px}}
 @media(max-width:480px){.bar strong{width:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* 더 풀기 */
+.choose{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:10px}
+.choose button{display:grid;grid-template-columns:62px 1fr;gap:14px;align-items:center;text-align:left;min-height:72px;padding:12px 14px;border-radius:14px;background:var(--panel);box-shadow:inset 0 0 0 2px #0000}.choose button:hover{background:var(--line)}
+.choose [aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--main);background:var(--bg)}.choose b{display:block;font-weight:750}.choose small{font-size:15px;color:var(--soft);font-variant-numeric:tabular-nums}
+.save .seg{background:#8883}.save .seg button{color:inherit}.save .seg button[aria-pressed=true]{background:var(--bg);color:var(--ink)}
 
 /* 하루 문제 수, 살펴볼 학생, 계산별 기록 */
 .step{display:flex;align-items:center;gap:8px}.step button{width:52px;height:52px;border-radius:12px;background:var(--panel);font-size:26px;font-weight:700}.step button:hover{background:var(--line)}.step button:disabled{opacity:.35}

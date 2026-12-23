@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { recommended, openIds, moreIds, byId, today } from './stages.js';
 import { makeDay, summary, byType, countOf } from './practice.js';
 import { buildModel, solved, given, check, rngOf } from './calc.js';
-const KEY = 'my:demo4';
+const KEY = 'my:demo5';
 const NAMES = '김하늘 이도윤 박서아 최지호 정유나 강민재 조은서 윤시우 장하린 임준서 한소율 오건우 서지안 신태오 권나은 황이안 안채원 송우진 류다인 전하준 홍세아 고은찬'.split(' ');
 // 약한 계산을 가진 학생 (번호: 계산)
 const SPOT = { 2: 's6', 5: 's11', 9: 's9', 12: 's6', 14: 's2', 17: 's13', 21: 's8' };
@@ -38,6 +38,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } cat
 export const resetDemo = () => { mem = seed(); save(); };
 const fails = {};
 const no = (error, more) => ({ ok: false, error, ...more });
+const extraOf = (r) => { const o = {}; for (const m of Object.values(r.more || {})) o[m.date] = (o[m.date] || 0) + m.n; return o; };
 const view = ({ pin, ...s }) => s;
 const rec = (db, st) => (db.rec[st.no] ||= past(st));
 
@@ -45,7 +46,7 @@ export function demo(req) {
   const db = load(), a = req.action;
   const me = (st) => {
     const open = openIds(db.cls.stages, st.over);
-    return { no: st.no, name: st.name, className: db.cls.name, open, more: moreIds(st.over), count: db.cls.count, days: rec(db, st).days, notes: rec(db, st).notes, day: rec(db, st).works[today()] || null };
+    return { no: st.no, name: st.name, className: db.cls.name, open, more: moreIds(st.over), count: db.cls.count, days: rec(db, st).days, notes: rec(db, st).notes, extra: extraOf(rec(db, st)), day: rec(db, st).works[today()] || null };
   };
   if (a === 'classInfo') return req.code === db.cls.code
     ? { ok: true, classId: db.cls.id, name: db.cls.name, nos: db.students.filter((s) => s.active).map((s) => s.no) } : no('no_class');
@@ -70,6 +71,15 @@ export function demo(req) {
     save();
     return { ok: true, me: me(st) };
   }
+  if (a === 'saveMore') {
+    const st = db.students.find((s) => `demo.${s.no}` === req.token && s.active);
+    if (!st) return no('unauthorized');
+    const r = rec(db, st);
+    (r.more ||= {})[req.more.id] = { date: req.more.date, n: req.more.items.length, t: byType(req.more.items) };
+    for (const n of req.notes || []) r.notes = [...r.notes.filter((x) => x.id !== n.id), n];
+    save();
+    return { ok: true, me: me(st) };
+  }
   if (a === 'classes') return { ok: true, classes: [{ id: db.cls.id, name: db.cls.name }] };
   if (a === 'teacherLogin') {
     if ((fails.t || 0) >= 5) return no('locked');
@@ -85,10 +95,11 @@ export function demo(req) {
     return { ok: true, token: 'demo.teacher' };
   }
   if (a === 'getClass') return { ok: true, version: CONFIG.SERVER_VERSION, cls: db.cls, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no),
-    stats: Object.fromEntries(db.students.map((s) => [s.no, rec(db, s).days.map(({ date, t }) => ({ date, t }))])) };
+    stats: Object.fromEntries(db.students.map((s) => [s.no, [...rec(db, s).days, ...Object.values(rec(db, s).more || {})].map(({ date, t }) => ({ date, t }))])),
+    extra: Object.fromEntries(db.students.map((s) => [s.no, extraOf(rec(db, s))[today()]])) };
   if (a === 'record') {
     const st = db.students.find((s) => s.no === req.no);
-    return st ? { ok: true, days: rec(db, st).days, notes: rec(db, st).notes } : no('not_found');
+    return st ? { ok: true, days: rec(db, st).days, notes: rec(db, st).notes, extra: extraOf(rec(db, st)) } : no('not_found');
   }
   if (a === 'saveStages') {
     db.cls.stages = Object.fromEntries(Object.entries(req.stages).filter(([id, v]) => byId[id]?.ready && v.on));

@@ -24,7 +24,7 @@ export async function teacher() {
 }
 async function load() {
   const r = await call('getClass');
-  Object.assign(T, { cls: r.cls, kids: r.students, draft: clone(r.cls.stages), count: countOf(r.cls.count), past: [], done: r.done || [], speed: r.speed, stats: r.stats || null, old: r.version !== CONFIG.SERVER_VERSION });
+  Object.assign(T, { cls: r.cls, kids: r.students, draft: clone(r.cls.stages), count: countOf(r.cls.count), past: [], done: r.done || [], speed: r.speed, extra: r.extra || {}, stats: r.stats || null, old: r.version !== CONFIG.SERVER_VERSION });
   draw();
 }
 
@@ -52,7 +52,7 @@ const same = (id) => { const a = T.cls.stages[id], b = T.draft[id]; return !!a?.
 const changed = () => STAGES.filter((s) => !same(s.id)).length + (T.count !== countOf(T.cls.count) ? 1 : 0);
 const adviceOf = (k) => advise(T.stats?.[k.no], openIds(T.cls.stages, k.over), k.over);
 
-const OLD = '<div class="note"><span><b>우리 반 시트의 서버 코드가 예전 것이에요.</b> 새 코드로 바꿔 배포해야 분수와 소수, 하루 문제 수, 약한 부분 추천이 모두 작동해요.</span></div>';
+const OLD = '<div class="note"><span><b>우리 반 시트의 서버 코드가 예전 것이에요.</b> 새 코드로 바꿔 배포해야 더 풀기까지 모두 작동해요.</span></div>';
 function draw() {
   const y = scrollY;
   app().innerHTML = `<div class="bar"><strong>매일 연산 <span class="soft">${esc(T.cls.name)}</span></strong>
@@ -114,7 +114,7 @@ function kidsView() {
   <div class="note"><span>학생이 처음 들어올 때 넣는 반 코드</span><span class="code">${esc(T.cls.code)}</span></div>
   <div class="note"><span>교사 비밀번호</span><button class="btn" id="pw">바꾸기</button></div>
   <div class="kids">${T.kids.map((k) => { const w = k.active && adviceOf(k).weak[0], s = w && byId[w.s], o = Object.keys(k.over || {}).length;
-    return `<button data-no="${Number(k.no)}"><em>${Number(k.no)}</em><span>${esc(k.name)}<small>${!k.active ? '사용 안 함' : T.done.includes(k.no) ? '오늘 다 풀었어요' : o ? `따로 정한 계산 ${o}개` : ''}</small></span>${s ? rod(s) : '<span></span>'}</button>`; }).join('')}</div>`;
+    return `<button data-no="${Number(k.no)}"><em>${Number(k.no)}</em><span>${esc(k.name)}<small>${!k.active ? '사용 안 함' : T.done.includes(k.no) ? `오늘 다 풀었어요${T.extra[k.no] ? `, 더 푼 문제 ${T.extra[k.no]}개` : ''}` : o ? `따로 정한 계산 ${o}개` : ''}</small></span>${s ? rod(s) : '<span></span>'}</button>`; }).join('')}</div>`;
 }
 /** 틀린 문제가 한 계산에 몰린 학생과, 더 넣은 뒤 잘하게 된 학생 */
 function lookView(live) {
@@ -193,7 +193,7 @@ function record(k, r) {
   const d = document.createElement('dialog'); d.className = 'wide';
   d.innerHTML = `<form method="dialog"><div class="row"><h2>${Number(k.no)}번 ${esc(k.name)}</h2><button class="btn">닫기</button></div>${typesView(k)}<div class="rec2"><div id="r-cal"></div><div id="r-nb" class="nb"></div></div></form>`;
   document.body.append(d);
-  calendar($('#r-cal', d), r.days); notebook($('#r-nb', d), r.notes, { teacher: true });
+  calendar($('#r-cal', d), r.days, r.extra); notebook($('#r-nb', d), r.notes, { teacher: true });
   $$('.nav, .seg button, .notes button', d).forEach((b) => { b.type = 'button'; });
   d.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.classList.contains('btn')) e.preventDefault(); });
   d.showModal(); d.onclose = () => d.remove();

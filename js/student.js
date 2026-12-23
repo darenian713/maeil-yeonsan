@@ -1,5 +1,5 @@
 import { api, say, isDemo } from './api.js';
-import { byId, today } from './stages.js';
+import { STAGES, byId, today } from './stages.js';
 import { $, $$, esc, math, app, mem, toast, gate, rod } from './ui.js';
 import { makeDay, summary, countOf } from './practice.js';
 import { calendar, notebook } from './records.js';
@@ -83,12 +83,13 @@ function sum(t) {
 }
 
 // ---------- 오늘 문제와 저장 ----------
-let ME = null, DAY = null;
+let ME = null, DAY = null, MORE = null; // MORE: 학생이 골라 더 푸는 묶음
 const keyOf = () => `${S.cls?.classId || mem.get('class')?.classId}:${ME.no}`;
 const answered = (d) => d?.items.filter((x) => x.st).length ?? -1;
 async function enter(me) {
   ME = me; mem.set('me', me);
   const local = mem.get('day'), mine = local?.key === keyOf() && local.date === today() ? local : null;
+  const left = mem.get('more'); MORE = left?.key === keyOf() && left.date === today() && answered(left) < left.items.length ? left : null;
   DAY = !mine ? me.day : answered(mine) >= answered(me.day) ? mine : me.day;
   home(); // 저장소에 남은 기록을 보내는 동안에도 화면은 먼저 보여 준다
   await send();
@@ -110,6 +111,11 @@ async function send() {
       const mark = JSON.stringify(v);
       try {
         // 걸린 시간을 재 두었다가 다음 저장 때 함께 보낸다
+        if (v.more) {
+          const r = await api('saveMore', { token, more: v.more, notes: v.notes }), q = mem.get('out', {});
+          if (JSON.stringify(q[k]) === mark) { delete q[k]; mem.set('out', q); }
+          ME = { ...r.me, day: ME.day }; mem.set('me', ME); continue;
+        }
         const lag = mem.get('lag', {}), t0 = performance.now(), r = await api('save', { token, day: { ...v.day, key: undefined }, notes: v.notes, lag });
         mem.set('lag', { login: lag.login, save: Math.max(lag.day === v.day.date ? lag.save || 0 : 0, Math.round(performance.now() - t0)), day: v.day.date });
         const q = mem.get('out', {}); if (JSON.stringify(q[k]) === mark) { delete q[k]; mem.set('out', q); }
@@ -129,7 +135,8 @@ const newDay = () => makeDay({ date: today(), classId: keyOf().split(':')[0], no
 function start() {
   if (!DAY) DAY = newDay();
   keepDay();
-  if (summary(DAY).done) { result(DAY, { exit: home }); return; }
+  const more = 'extra' in ME ? choose : null;
+  if (summary(DAY).done) { result(DAY, { exit: home, more }); return; }
   solve(DAY, {
     change: keepDay,
     exit: () => { queue(); send(); home(); },
@@ -149,9 +156,54 @@ function start() {
       if (!r.done && (r.score + r.fixed + r.failed) % 5 === 0) send();
     },
     done: async () => {
-      result(DAY, { exit: home, fresh: true });
+      result(DAY, { exit: home, more, fresh: true });
       const ok = await send();
-      if (!ok && $('.res')) result(DAY, { exit: home, note: '아직 보내지 못했어요. 이 화면을 켜 두면 저절로 다시 보내요.' });
+      if (!ok && $('.res')) result(DAY, { exit: home, more, note: '아직 보내지 못했어요. 이 화면을 켜 두면 저절로 다시 보내요.' });
+    },
+  });
+}
+
+// ---------- 더 풀기: 기본 문제를 마친 뒤 학생이 골라서 푼다 ----------
+const PICK = { grade: 0, ids: [], count: 10 };
+function choose() {
+  document.onkeydown = null;
+  const own = Number(ME.className[0]) || 4, g = PICK.grade ||= own, n = PICK.ids.length, now = ME.open.length > 0 && ME.open.every((id) => PICK.ids.includes(id)), y = scrollY;
+  app().innerHTML = `<div class="bar"><strong>더 풀기</strong><button class="link" id="back">첫 화면으로</button></div><main class="work"><div class="head"><div><h1>무엇을 더 풀까요?</h1><p class="soft">풀고 싶은 계산을 골라요. 여러 개를 고르면 섞여서 나와요.</p></div></div>
+    <div><div class="badges" role="group" aria-label="볼 학년">${[2, 3, 4, 5, 6].map((x) => { const c = PICK.ids.filter((id) => byId[id].grade === x).length; return `<button data-g="${x}" aria-pressed="${x === g}">${x}학년${c ? ` <b>${c}개 고름</b>` : ''}</button>`; }).join('')}<button id="now" aria-pressed="${now}">요즘 나오는 계산 모두</button></div>
+    <div class="choose">${STAGES.filter((s) => s.grade === g).map((s) => `<button data-id="${s.id}" id="p-${s.id}" aria-pressed="${PICK.ids.includes(s.id)}">${rod(s)}<span><b>${esc(s.name)}</b><small>${math(s.ex)}</small></span></button>`).join('')}</div></div>
+    <div class="save"><div class="seg" role="group" aria-label="문제 수">${[5, 10, 20].map((c) => `<button data-c="${c}" id="c-${c}" aria-pressed="${c === PICK.count}">${c}문제</button>`).join('')}</div><button class="btn main" id="play" ${n ? '' : 'disabled'}>${n ? `고른 계산 ${n}가지로 시작` : '계산을 골라 주세요'}</button></div></main>`;
+  const set = (sel, fn) => $$(sel).forEach((b) => { b.onclick = () => { fn(b); choose(); (b.id ? $(`#${b.id}`) : $(`[data-g="${b.dataset.g}"]`)).focus({ preventScroll: true }); }; });
+  set('.badges [data-g]', (b) => { PICK.grade = Number(b.dataset.g); });
+  set('.choose button', (b) => { const id = b.dataset.id; PICK.ids = PICK.ids.includes(id) ? PICK.ids.filter((x) => x !== id) : [...PICK.ids, id]; });
+  set('.save [data-c]', (b) => { PICK.count = Number(b.dataset.c); });
+  set('#now', () => { PICK.ids = now ? PICK.ids.filter((id) => !ME.open.includes(id)) : [...new Set([...PICK.ids, ...ME.open])]; });
+  $('#back').onclick = home;
+  $('#play').onclick = () => {
+    const id = Date.now().toString(36);
+    MORE = { ...makeDay({ date: today(), classId: keyOf().split(':')[0], no: ME.no, open: PICK.ids, count: PICK.count, salt: `|${id}` }), id, key: keyOf() };
+    PICK.ids = []; playMore();
+  };
+  scrollTo(0, y);
+}
+function playMore() {
+  const day = MORE, before = (ME.extra?.[day.date] || 0) - answered(day), keep = () => mem.set('more', day), keeps = (it) => ME.open.includes(it.p.s);
+  keep();
+  solve(day, {
+    keeps, change: keep, exit: () => { send(); home(); },
+    judged: (it) => {
+      // 담임이 고른 범위 안의 계산만 오답 노트에 넣는다. 그래야 다음 날 복습 문제로 다시 나온다
+      const last = Math.max(30, ...ME.notes.filter((n) => n.date === day.date).map((n) => Number(n.id.slice(-2)))), fresh = [];
+      if (it.st === 'fail' && keeps(it) && last < 99) { fresh.push({ id: `${day.date}-${last + 1}`, date: day.date, p: it.p, v: it.v, g: it.g, m: it.m, fixed: '', rv: 0 }); ME.notes = [...ME.notes, ...fresh]; }
+      ME.extra = { ...ME.extra, [day.date]: Math.max(0, before) + answered(day) };
+      keep(); mem.set('me', ME);
+      const q = mem.get('out', {}), k = `${keyOf()}:${day.date}:${day.id}`;
+      q[k] = { owner: keyOf(), more: { id: day.id, date: day.date, ms: day.ms, items: day.items.filter((x) => x.st).map(({ p, st, m }) => ({ p, st, m })) }, notes: [...(q[k]?.notes || []), ...fresh] };
+      mem.set('out', q);
+    },
+    done: async () => {
+      MORE = null; mem.set('more', null);
+      const show = (note) => result(day, { exit: home, more: choose, extra: true, note });
+      show(''); if (!await send() && $('.res')) show('아직 보내지 못했어요. 이 화면을 켜 두면 저절로 다시 보내요.');
     },
   });
 }
@@ -160,7 +212,7 @@ function start() {
 const bar = (tab, open) => `<div class="bar"><strong>매일 연산</strong><div class="tabs" role="tablist"><button role="tab" id="t-home" aria-selected="${tab === 'home'}">오늘</button><button role="tab" id="t-notes" aria-selected="${tab === 'notes'}">오답 노트${open ? ` <b class="cnt">${open}</b>` : ''}</button></div><span class="soft">${esc(ME.className)} ${Number(ME.no)}번</span><button class="link" id="out">로그아웃</button></div>`;
 function bindBar() {
   $('#t-home').onclick = home; $('#t-notes').onclick = notes;
-  $('#out').onclick = () => { mem.set('token', null); ME = DAY = null; toast('로그아웃했어요'); student(); };
+  $('#out').onclick = () => { mem.set('token', null); ME = DAY = MORE = null; toast('로그아웃했어요'); student(); };
 }
 const openNotes = () => ME.notes.filter((n) => !n.fixed).length;
 function notes() {
@@ -174,8 +226,12 @@ function home() {
   if (!DAY && !me.open.length) { app().innerHTML = `${bar('home', openNotes())}<p class="loading">아직 나온 문제가 없어요. 선생님이 문제를 고르면 여기에 나와요.</p>`; bindBar(); return; }
   const day = DAY || newDay(), r = summary(day), did = answered(day), next = day.items.find((x) => !x.st) || day.items[0], s = byId[next.p.s];
   const label = r.done ? '오늘 결과 보기' : DAY ? `이어서 풀기 (${did} / ${r.total})` : '오늘 문제 시작';
-  app().innerHTML = `${bar('home', openNotes())}<main class="home"><section class="hero" style="--c:var(--${s.op})"><h1>${esc(me.name)}, 안녕!</h1><h2>${r.done ? '오늘 문제를 다 풀었어요' : `오늘은 ${r.total}문제`}</h2>${sum(textOf(next.p))}
-    <button class="btn" id="go">${label}</button></section>
+  // extra가 없으면 더 풀기를 모르는 예전 서버다
+  const can = r.done && 'extra' in me, left = can && MORE, plus = me.extra?.[today()];
+  app().innerHTML = `${bar('home', openNotes())}<main class="home"><section class="hero" style="--c:var(--${s.op})"><h1>${esc(me.name)}, 안녕!</h1><h2>${r.done ? `오늘 문제를 다 풀었어요${plus ? `. 더 푼 문제 ${plus}개` : ''}` : `오늘은 ${r.total}문제`}</h2>${sum(textOf(next.p))}
+    ${left ? `<button class="btn" id="left">더 풀던 문제 이어서 (${answered(left)} / ${left.items.length})</button>` : ''}${can ? `<button class="btn ${left ? 'line' : ''}" id="more">${left ? '다른 계산 고르기' : '더 풀기'}</button>` : ''}<button class="btn ${can ? 'line' : ''}" id="go">${label}</button></section>
   <section class="way"><div id="cal"></div><div><h2>요즘 나오는 계산</h2><ul class="kinds">${me.open.map((id) => `<li>${rod(byId[id])}${esc(byId[id].name)}</li>`).join('')}</ul></div></section></main>`;
-  bindBar(); calendar($('#cal'), me.days); $('#go').onclick = start; scrollTo(0, 0);
+  bindBar(); calendar($('#cal'), me.days, me.extra); $('#go').onclick = start;
+  if (left) $('#left').onclick = playMore;
+  if (can) $('#more').onclick = choose; scrollTo(0, 0);
 }

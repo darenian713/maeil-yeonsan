@@ -1,14 +1,15 @@
 /**
  * 매일 연산 서버 (Apps Script)
  * 반마다 구글 시트 하나, 서버 하나. 빈 원본 시트의 사본을 만들면 이 코드도 함께 복사된다.
- * 탭: '반'(반 정보, 하루 문제 수, 고른 계산), '학생'(번호, 이름, 변환한 비밀번호, 학생별 설정), '하루기록'(하루에 한 줄), '오답노트'
+ * 탭: '반'(반 정보, 하루 문제 수, 고른 계산), '학생'(번호, 이름, 변환한 비밀번호, 학생별 설정), '하루기록'(하루에 한 줄), '더풀기'(학생이 골라 더 푼 묶음마다 한 줄), '오답노트'
  * 문제는 앱(js/stages.js, js/calc.js)에 모두 들어 있고, 여기에는 담임이 고른 범위만 저장한다.
  * 비밀번호는 그대로 저장하지 않고, 스크립트 속성의 비밀값(SECRET)으로 변환해 저장한다.
  */
-const VERSION = 3; // js/config.js의 SERVER_VERSION과 같아야 한다
+const VERSION = 4; // js/config.js의 SERVER_VERSION과 같아야 한다
 const TZ = 'Asia/Seoul', MAX_FAILS = 5, LOCK_SEC = 600, TEACHER_HOURS = 12, KEEP_DAYS = 30;
 const CLASS_HEAD = ['반', '이름', '학년', '반 코드', '(쓰지 않음)', '교사 비밀번호(변환)', '하루 문제 수', '고른 계산'];
 const DAY_HEAD = ['id', '날짜', '번호', '첫 문제', '한 번에 맞힘', '문제 수', '고쳐서 맞힘', '오답', '(쓰지 않음)', '(쓰지 않음)', '걸린 시간(초)', '완료', '문제별 기록', '로그인(초)', '가장 느린 저장(초)', '계산별 기록'];
+const MORE_HEAD = ['id', '날짜', '번호', '푼 문제', '한 번에 맞힘', '걸린 시간(초)', '계산별 기록'];
 const NOTE_HEAD = ['id', '날짜', '번호', '계산', '문제', '입력한 답', '실수', '해결한 날', '복습 횟수', '풀이'];
 const STUDENT_HEAD = ['번호', '이름', '비밀번호(변환)', '사용', '(쓰지 않음)', '학생별 설정'];
 // js/stages.js와 같은 순서. [id, 학년, 지금 쓸 수 있는지]
@@ -88,13 +89,20 @@ function handle_(q) {
       if (res.ok) res.me = me_(r.c, r.st); // 읽기는 줄을 비켜 준 뒤에
       return res;
     }
+    case 'saveMore': {
+      const r = byToken_(q.token);
+      if (!r) return no_('unauthorized');
+      const res = locked_(function () { return saveMore_(r.c, r.st, q); });
+      if (res.ok) res.me = me_(r.c, r.st);
+      return res;
+    }
     case 'teacherLogin': return teacherLogin_(q);
   }
   const c = teacherClass_(q.teacher);
   if (!c) return no_('unauthorized');
   switch (q.action) {
-    case 'getClass': return { ok: true, version: VERSION, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), speed: speed_(c), stats: stats_(c) };
-    case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)) };
+    case 'getClass': return { ok: true, version: VERSION, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), speed: speed_(c), stats: stats_(c), extra: more_().filter(function (m) { return m.date === day_(); }).reduce(function (o, m) { o[m.no] = (o[m.no] || 0) + m.n; return o; }, {}) };
+    case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)), extra: extraOf_(Number(q.no)) };
     case 'setPassword': {
       const bad = guard_('t|' + c.id, c.pw === hash_('t|' + c.id + '|' + String(q.old || '')));
       if (bad) return bad;
@@ -215,7 +223,7 @@ function open_(c, over) {
 }
 function me_(c, st) {
   const open = open_(c, st.over), days = days_(c).filter(function (d) { return d.no === st.no; }), now = days.filter(function (d) { return d.date === day_(); })[0];
-  return { no: st.no, name: st.name, className: c.name, open: open, more: open.filter(function (id) { return st.over[id] === 'more'; }), count: c.count, days: days.filter(function (d) { return d.done; }), notes: notesOf_(c, st.no),
+  return { no: st.no, name: st.name, className: c.name, open: open, more: open.filter(function (id) { return st.over[id] === 'more'; }), count: c.count, days: days.filter(function (d) { return d.done; }), notes: notesOf_(c, st.no), extra: extraOf_(st.no),
     day: now ? parse_(tab_('하루기록', DAY_HEAD).getRange(now.row, 13).getValues()[0][0]) : null };
 }
 
@@ -248,6 +256,7 @@ function byType_(items) {
 function stats_(c) {
   heads_();
   const from = day_(Date.now() - 28 * 864e5), rows = days_(c).filter(function (d) { return d.date >= from; }), out = {};
+  more_().forEach(function (m) { if (m.date >= from) (out[m.no] = out[m.no] || []).push({ date: m.date, t: parse_(m.t) }); });
   if (!rows.length) return out;
   const a = rows[0].row, v = tab_('하루기록', DAY_HEAD).getRange(a, 16, rows[rows.length - 1].row - a + 1, 1).getValues();
   rows.forEach(function (d) { const t = v[d.row - a][0]; if (t) (out[d.no] = out[d.no] || []).push({ date: d.date, t: parse_(t) }); });
@@ -266,6 +275,12 @@ function speed_(c) {
   const pick = function (k) { return v.map(function (r) { return Number(r[k]) || 0; }).filter(Boolean); }, login = pick(0), save = pick(1);
   return { n: rows.length, login: login.length ? login.reduce(function (x, y) { return x + y; }, 0) / login.length : 0, save: save.length ? Math.max.apply(null, save) : 0 };
 }
+/** 더 푼 묶음들 */
+function more_() {
+  return read_(tab_('더풀기', MORE_HEAD), 7).map(function (r) { return { date: String(r[1]), no: Number(r[2]), n: Number(r[3]), t: r[6] }; });
+}
+/** 날마다 더 푼 문제 수 {'2027-02-10': 10} */
+function extraOf_(no) { const o = {}; more_().forEach(function (m) { if (m.no === no) o[m.date] = (o[m.date] || 0) + m.n; }); return o; }
 function sec_(ms) { const n = Number(ms); return n > 0 && n < 6e5 ? Math.round(n / 100) / 10 : ''; }
 function daysOf_(c, no) { return days_(c).filter(function (d) { return d.no === no && d.done; }); }
 function notesOf_(c, no) {
@@ -292,14 +307,25 @@ function saveDay_(c, st, q) {
   // 이미 끝낸 날을 덜 푼 기록으로 덮어쓰지 않는다
   if (!had || done) upsert_(tab_('하루기록', DAY_HEAD), [d.date + '-' + st.no, d.date, st.no, d.stage, n(is('ok')), items.length, n(is('fixed')), n(is('fail')),
     '', '', Math.round((Number(d.ms) || 0) / 1000), done ? 'Y' : 'N', body, sec_(q.lag && q.lag.login), sec_(q.lag && q.lag.save), JSON.stringify(byType_(items))]);
-  (Array.isArray(q.notes) ? q.notes : []).slice(0, 30).forEach(function (x) {
+  saveNotes_(st, q.notes);
+  return { ok: true };
+}
+/** 학생이 골라 더 푼 한 묶음. 푼 문제만 세고, 같은 묶음을 다시 보내면 덮어쓴다 */
+function saveMore_(c, st, q) {
+  const d = q.more || {}, items = (Array.isArray(d.items) ? d.items : []).filter(function (x) { return x && (x.st === 'ok' || x.st === 'fixed' || x.st === 'fail'); });
+  if (!DATE.test(d.date) || d.date > day_() || d.date < day_(Date.now() - 14 * 864e5) || !/^[a-z0-9]{4,12}$/.test(d.id) || !items.length || items.length > 30) return no_('bad_input');
+  upsert_(tab_('더풀기', MORE_HEAD), [d.date + '-' + st.no + '-' + d.id, d.date, st.no, items.length, items.filter(function (x) { return x.st === 'ok'; }).length, Math.round((Number(d.ms) || 0) / 1000), JSON.stringify(byType_(items))]);
+  saveNotes_(st, q.notes);
+  return { ok: true };
+}
+function saveNotes_(st, notes) {
+  (Array.isArray(notes) ? notes : []).slice(0, 30).forEach(function (x) {
     if (!/^\d{4}-\d{2}-\d{2}-\d{2}$/.test(x.id) || !DATE.test(x.date) || !x.p || at_(x.p.s) < 0) return;
     const work = JSON.stringify({ p: x.p, v: x.v, m: x.m });
     if (work.length > 5000) return;
     upsert_(tab_('오답노트', NOTE_HEAD), [st.no + '|' + x.id, x.date, st.no, x.p.s, String(x.p.text || x.p.a + ' ' + x.p.op + ' ' + x.p.b).slice(0, 60), String(x.g || '').slice(0, 30), (Array.isArray(x.m) ? x.m : []).join(', ').slice(0, 60),
       DATE.test(x.fixed) ? x.fixed : '', Number(x.rv) || 0, work]);
   });
-  return { ok: true };
 }
 function saveStages_(c, q) {
   const out = {};

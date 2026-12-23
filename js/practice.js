@@ -9,8 +9,8 @@ const shuffle = (list, rng) => { const a = [...list]; for (let i = a.length - 1;
  * 담임이 고른 범위(open)에서 골고루 무작위로 낸다.
  * 다섯 문제에 하나꼴(많아야 둘)은 오답 복습, '더 넣기'(more)가 있으면 열에 셋은 그 계산으로 채운다.
  */
-export function makeDay({ date, classId, no, open, more = [], count, notes = [] }) {
-  const rng = rngOf(`${date}|${classId}|${no}`), total = countOf(count), used = new Set(), items = [];
+export function makeDay({ date, classId, no, open, more = [], count, notes = [], salt = '' }) {
+  const rng = rngOf(`${date}|${classId}|${no}${salt}`), total = countOf(count), used = new Set(), items = [];
   const add = (s, role, from) => {
     let p; for (let i = 0; i < 60; i++) { p = makeProblem(s, rng); if (!used.has(textOf(p))) break; }
     used.add(textOf(p)); items.push({ p, role, ...(from ? { from } : {}), st: '', n: 0, m: [] });

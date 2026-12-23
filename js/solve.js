@@ -9,7 +9,7 @@ import { stamp } from './records.js';
 const ROLE = { focus: '한 번 더 연습', review: '오답 복습' };
 const segs = (day, at) => `<div class="segs" role="img" aria-label="${day.items.length}문제 가운데 ${day.items.filter((x) => x.st).length}문제 풀었음">${day.items.map((x, i) => `<i class="${x.st} ${i === at ? 'at' : ''}"></i>`).join('')}</div>`;
 
-/** cb.change(day): 바뀔 때마다, cb.judged(item, i): 한 문제가 끝날 때, cb.done(), cb.exit() */
+/** cb.keeps(item): 틀리면 오답 노트에 넣는지, cb.change(day): 바뀔 때마다, cb.judged(item, i): 한 문제가 끝날 때, cb.done(), cb.exit() */
 export function solve(day, cb) {
   const at = day.items.findIndex((x) => !x.st);
   if (at < 0) { cb.done(); return; }
@@ -79,7 +79,7 @@ export function solve(day, cb) {
     const [name, msg] = MISTAKES[res.type];
     if (it.n >= MAX_TRIES) {
       it.v = vals; it.g = given(m, vals); finish('fail');
-      say(`<b>정답 풀이를 천천히 살펴봐요.</b><p>${it.role === 'review' ? '이 문제는 내일 다시 복습으로 나와요.' : '이 문제는 오답 노트에 넣었어요. 내일 비슷한 문제로 다시 만나요.'}</p><button class="btn main" id="next">${day.items.some((x) => !x.st) ? '다음 문제' : '결과 보기'}</button>`);
+      say(`<b>정답 풀이를 천천히 살펴봐요.</b><p>${it.role === 'review' ? '이 문제는 내일 다시 복습으로 나와요.' : cb.keeps && !cb.keeps(it) ? '다음에 또 풀어 보면 돼요.' : '이 문제는 오답 노트에 넣었어요. 내일 비슷한 문제로 다시 만나요.'}</p><button class="btn main" id="next">${day.items.some((x) => !x.st) ? '다음 문제' : '결과 보기'}</button>`);
       $('#next').onclick = () => solve(day, cb); $('#next').focus();
       return;
     }
@@ -131,11 +131,12 @@ function memo(c) {
 }
 
 const MARK = { ok: '○', fixed: '△', fail: '×' }, WORD = { ok: '한 번에 맞힘', fixed: '고쳐서 맞힘', fail: '오답 노트' };
-export function result(day, { note = '', fresh = false, exit }) {
+export function result(day, { note = '', fresh = false, exit, more, extra = false }) {
   document.onkeydown = null;
   const r = summary(day), min = Math.floor(r.ms / 60000), sec = Math.round(r.ms / 1000) % 60;
-  app().innerHTML = `<div class="bar"><strong>오늘 결과</strong><button class="link" id="home">첫 화면으로</button></div><main class="work res"><section class="big">${stamp(r.score === r.total, fresh ? 'press' : '')}<div><h1>${r.total}문제 가운데 ${r.score}문제를<br>한 번에 맞혔어요</h1><p class="soft">고쳐서 맞힘 ${r.fixed}개, 오답 노트 ${r.failed}개, 걸린 시간 ${min ? `${min}분 ` : ''}${sec}초</p>${note ? `<p class="up">${esc(note)}</p>` : ''}</div></section>
-    <section class="list">${day.items.map((x) => `<${x.st === 'fail' ? 'button' : 'div'} class="li ${x.st}"><b aria-label="${WORD[x.st]}">${MARK[x.st]}</b><span>${math(textOf(x.p))}</span><small>${WORD[x.st]}</small></${x.st === 'fail' ? 'button' : 'div'}>`).join('')}</section><button class="btn main" id="home2">첫 화면으로</button></main>`;
+  app().innerHTML = `<div class="bar"><strong>${extra ? '더 풀기 결과' : '오늘 결과'}</strong><button class="link" id="home">첫 화면으로</button></div><main class="work res"><section class="big">${extra ? '' : stamp(r.score === r.total, fresh ? 'press' : '')}<div><h1>${r.total}문제 가운데 ${r.score}문제를<br>한 번에 맞혔어요</h1><p class="soft">고쳐서 맞힘 ${r.fixed}개, ${extra ? '못 맞힘' : '오답 노트'} ${r.failed}개, 걸린 시간 ${min ? `${min}분 ` : ''}${sec}초</p>${note ? `<p class="up">${esc(note)}</p>` : ''}</div></section>
+    <section class="list">${day.items.map((x) => `<${x.st === 'fail' ? 'button' : 'div'} class="li ${x.st}"><b aria-label="${WORD[x.st]}">${MARK[x.st]}</b><span>${math(textOf(x.p))}</span><small>${extra && x.st === 'fail' ? '못 맞힘' : WORD[x.st]}</small></${x.st === 'fail' ? 'button' : 'div'}>`).join('')}</section><div class="row" style="justify-content:flex-start">${more ? `<button class="btn main" id="more">${extra ? '또 풀기' : '더 풀기'}</button>` : ''}<button class="btn ${more ? '' : 'main'}" id="home2">첫 화면으로</button></div></main>`;
+  if (more) $('#more').onclick = more;
   $('#home').onclick = exit; $('#home2').onclick = exit;
   const fails = day.items.filter((x) => x.st === 'fail');
   $$('button.li').forEach((b, i) => { b.onclick = () => openWork({ p: fails[i].p, vals: fails[i].v, title: textOf(fails[i].p), info: '빨간 칸이 틀린 곳이에요.' }); });
