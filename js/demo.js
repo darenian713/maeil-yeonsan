@@ -102,6 +102,23 @@ export function demo(req) {
     save();
     return { ok: true, students: db.students.map(view), pin };
   }
+  if (a === 'addStudents') {
+    const pins = [], skipped = [];
+    for (const x of req.list) {
+      if (db.students.some((s) => s.no === x.no)) { skipped.push(x.no); continue; }
+      const pin = x.pin || newPin();
+      db.students.push({ no: x.no, name: x.name, pin, active: true, current: req.current, over: {} });
+      db.rec[x.no] = { days: [], notes: [], works: {} };
+      pins.push({ no: x.no, name: x.name, pin });
+    }
+    db.students.sort((x, y) => x.no - y.no); save();
+    return { ok: true, pins, skipped, students: db.students.map(view) };
+  }
+  if (a === 'resetPins') {
+    const pins = db.students.filter((s) => req.nos.includes(s.no)).map((s) => { s.pin = newPin(); fails[`s${s.no}`] = 0; return { no: s.no, name: s.name, pin: s.pin }; });
+    save();
+    return { ok: true, pins };
+  }
   if (a === 'resetPin') {
     const st = db.students.find((s) => s.no === req.no);
     if (!st) return no('not_found');

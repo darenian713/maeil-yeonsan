@@ -154,3 +154,17 @@ test('교사가 비밀번호를 정하고, 로그인 유지는 30일 간다', ()
   assert.equal(w.post({ action: 'getClass', teacher: short.replace('.t.', '.k.') }).error, 'unauthorized');
   w.tick(30 * day); assert.equal(w.post({ action: 'getClass', teacher: long }).error, 'unauthorized');
 });
+
+test('명단을 한꺼번에 추가하고 비밀번호를 한꺼번에 새로 만든다', () => {
+  const w = ready(), add = (list, teacher = w.teacher) => w.post({ action: 'addStudents', teacher, list, current: 's4' });
+  const r = add([{ no: 1, name: '가' }, { no: 5, name: '덮어쓰기' }, { no: 2, name: '=나', pin: '0420' }]);
+  assert.deepEqual(r.pins.map((p) => [p.no, p.name]), [[1, '가'], [2, '나']]); assert.equal(r.pins[1].pin, '0420'); assert.deepEqual(r.skipped, [5]);
+  assert.deepEqual(r.students.map((s) => [s.no, s.name]), [[1, '가'], [2, '나'], [5, '가나다']]);
+  const login = (no, pin) => w.post({ action: 'login', classId: '4-1', no, pin });
+  for (const p of r.pins) assert.equal(login(p.no, p.pin).me.current, 's4');
+  assert.ok(login(5, w.pin).ok);
+  const n = w.post({ action: 'resetPins', teacher: w.teacher, nos: [1, 5, 77] }).pins; assert.deepEqual(n.map((p) => p.no), [1, 5]);
+  for (const p of n) assert.ok(login(p.no, p.pin).ok);
+  assert.ok(login(2, '0420').ok);
+  assert.equal(add([{ no: 0, name: 'x' }]).error, 'bad_input'); assert.equal(add([{ no: 9, name: 'x' }], 'x').error, 'unauthorized'); assert.equal(w.post({ action: 'resetPins', nos: [1] }).error, 'unauthorized');
+});

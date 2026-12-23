@@ -103,6 +103,8 @@ function handle_(q) {
     }
     case 'saveStages': return locked_(function () { return saveStages_(c, q); });
     case 'saveStudent': return locked_(function () { return saveStudent_(c, q); });
+    case 'addStudents': return locked_(function () { return addStudents_(c, q); });
+    case 'resetPins': return locked_(function () { return resetPins_(c, q); });
     case 'resetPin': return locked_(function () {
       const st = students_(c).filter(function (s) { return s.no === Number(q.no); })[0];
       if (!st) return no_('not_found');
@@ -298,6 +300,36 @@ function saveStages_(c, q) {
   c.move = q.move === 'teacher' ? 'teacher' : 'auto';
   classSheet_().getRange(c.row, 7, 1, 2).setValues([[c.move, JSON.stringify(out)]]);
   return { ok: true, cls: clsView_(c) };
+}
+const pinHash_ = function (c, no, pin) { return hash_('s|' + c.id + '|' + no + '|' + pin); };
+const name_ = function (v) { return String(v || '').trim().replace(/^[=+\-@]+/, '').slice(0, 20); };
+// 명단 한꺼번에 추가. 이미 있는 번호는 건드리지 않고 건너뛴다. 비밀번호는 이 응답에서만 볼 수 있다
+function addStudents_(c, q) {
+  const used = {}, pins = [], rows = [], skipped = [];
+  if (!Array.isArray(q.list) || !q.list.length || q.list.length > 60 || at_(q.current) < 0) return no_('bad_input');
+  students_(c).forEach(function (s) { used[s.no] = true; });
+  for (let i = 0; i < q.list.length; i++) {
+    const x = q.list[i] || {}, no = Number(x.no), name = name_(x.name);
+    if (!(no >= 1 && no <= 99 && no % 1 === 0) || !name) return no_('bad_input');
+    if (used[no]) { skipped.push(no); continue; }
+    used[no] = true;
+    const pin = /^\d{4}$/.test(String(x.pin || '')) ? String(x.pin) : pin_();
+    pins.push({ no: no, name: name, pin: pin });
+    rows.push([String(no), name, pinHash_(c, no, pin), 'Y', q.current, '{}']);
+  }
+  const sh = studentSheet_();
+  if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, 6).setNumberFormat('@').setValues(rows);
+  return { ok: true, pins: pins, skipped: skipped, students: students_(c).map(view_) };
+}
+function resetPins_(c, q) {
+  const want = Array.isArray(q.nos) ? q.nos.map(Number) : [], sh = studentSheet_(), cache = CacheService.getScriptCache();
+  const pins = students_(c).filter(function (s) { return want.indexOf(s.no) >= 0; }).map(function (s) {
+    const pin = pin_();
+    sh.getRange(s.row, 3).setValue(pinHash_(c, s.no, pin));
+    cache.remove('f|' + c.id + '|' + s.no);
+    return { no: s.no, name: s.name, pin: pin };
+  });
+  return pins.length ? { ok: true, pins: pins } : no_('not_found');
 }
 function saveStudent_(c, q) {
   const no = Number(q.no), name = String(q.name || '').trim().replace(/^[=+\-@]+/, '').slice(0, 20); // 수식으로 읽히는 글자는 뺀다
