@@ -1,0 +1,292 @@
+/**
+ * 매일 연산 서버 (Apps Script)
+ * 반마다 구글 시트 하나, 서버 하나. 빈 원본 시트의 사본을 만들면 이 코드도 함께 복사된다.
+ * 탭: '반'(반 정보와 연 단계), '학생'(번호, 이름, 변환한 비밀번호, 단계), '하루기록'(하루에 한 줄), '오답노트'
+ * 문제는 앱(js/stages.js, js/calc.js)에 모두 들어 있고, 여기에는 담임이 연 단계만 저장한다.
+ * 비밀번호는 그대로 저장하지 않고, 스크립트 속성의 비밀값(SECRET)으로 변환해 저장한다.
+ */
+const TZ = 'Asia/Seoul', MAX_FAILS = 5, LOCK_SEC = 600, TEACHER_HOURS = 12;
+const CLASS_HEAD = ['반', '이름', '학년', '반 코드', '(쓰지 않음)', '교사 비밀번호(변환)', '이동 방식', '열린 단계'];
+const DAY_HEAD = ['id', '날짜', '번호', '단계', '한 번에 맞힘', '문제 수', '고쳐서 맞힘', '오답', '지금 단계 맞힘', '지금 단계 문제', '걸린 시간(초)', '완료', '문제별 기록', '로그인(초)', '가장 느린 저장(초)'];
+const NOTE_HEAD = ['id', '날짜', '번호', '단계', '문제', '입력한 답', '실수', '해결한 날', '복습 횟수', '풀이'];
+const STUDENT_HEAD = ['번호', '이름', '비밀번호(변환)', '사용', '현재 단계', '학생별 단계'];
+// js/stages.js와 같은 순서. [id, 학년, 지금 쓸 수 있는지]
+const STAGES = [['r1', 2, 1], ['r2', 2, 1], ['s1', 3, 1], ['s2', 3, 1], ['s3', 3, 1], ['s4', 3, 1], ['s5', 3, 1], ['s6', 3, 1], ['s7', 3, 1], ['s8', 3, 1],
+  ['s9', 4, 1], ['s10', 4, 1], ['s11', 4, 1], ['s12', 4, 0], ['s13', 4, 0], ['s14', 4, 0], ['s15', 4, 0], ['s16', 5, 1], ['s17', 5, 1], ['s18', 5, 1],
+  ['s19', 5, 0], ['s20', 5, 0], ['s21', 5, 0], ['s22', 5, 0], ['s23', 6, 0], ['s24', 6, 0], ['s25', 6, 0], ['s26', 6, 0], ['s27', 6, 0], ['s28', 6, 0]];
+const at_ = function (id) { return STAGES.findIndex(function (s) { return s[0] === id; }); };
+const ready_ = function (id) { const i = at_(id); return i >= 0 && !!STAGES[i][2]; };
+
+// ---------- 메뉴 ----------
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('매일 연산').addItem('우리 반 만들기', 'menuMakeClass').addItem('교사 비밀번호 새로 만들기', 'menuResetTeacher').addToUi();
+}
+function menuMakeClass() {
+  const ui = SpreadsheetApp.getUi(), r = ui.prompt('우리 반 만들기', '학년-반을 넣으세요. 예: 4-1', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const c = makeClass_(r.getResponseText().trim());
+  ui.alert(c.error || '반 코드: ' + c.code + '\n교사 비밀번호: ' + c.pw + '\n\n비밀번호는 지금만 보입니다. 적어 두세요.');
+}
+function menuResetTeacher() {
+  const ui = SpreadsheetApp.getUi(), c = classes_()[0];
+  if (!c) { ui.alert('먼저 우리 반 만들기를 눌러 주세요.'); return; }
+  const pw = randomPw_();
+  classSheet_().getRange(c.row, 6).setValue(hash_('t|' + c.id + '|' + pw));
+  ui.alert('새 비밀번호: ' + pw + '\n\n지금만 보입니다. 적어 두세요.');
+}
+function makeClass_(id) {
+  const m = /^([3-6])-([1-9])$/.exec(id);
+  if (!m) return { error: '3-1처럼 넣어 주세요. 3~6학년만 만들 수 있습니다.' };
+  // 다른 반 시트를 복사하면 그 반의 학생과 기록이 따라오므로 막는다
+  if (classes_().length) return { error: '이 시트에는 이미 ' + classes_()[0].name + '이 있습니다. 빈 원본 시트의 사본에서 만들어 주세요.' };
+  // 반 코드 앞 두 자리는 학년과 반. 앱이 이것으로 그 반의 서버를 찾는다
+  const grade = Number(m[1]), code = m[1] + m[2] + String(rand_(10000)).padStart(4, '0');
+  tab_('학생', STUDENT_HEAD); tab_('하루기록', DAY_HEAD); tab_('오답노트', NOTE_HEAD);
+  const pw = randomPw_(), stages = {};
+  STAGES.forEach(function (s) { if (s[2] && (s[1] === grade || s[1] === grade - 1)) stages[s[0]] = { on: true, from: '' }; });
+  const cs = classSheet_();
+  const row = cs.getLastRow() + 1;
+  cs.getRange(row, 1, 1, 8).setNumberFormat('@').setValues([[id, grade + '학년 ' + m[2] + '반', String(grade), code, '', hash_('t|' + id + '|' + pw), 'auto', JSON.stringify(stages)]]);
+  return { code: code, pw: pw };
+}
+
+// ---------- 요청 ----------
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function doGet() { return json_({ ok: true, service: 'maeil-yeonsan' }); }
+function doPost(e) {
+  try { return json_(handle_(JSON.parse(e.postData.contents))); }
+  catch (err) { console.error(err); return json_({ ok: false, error: 'server' }); }
+}
+function handle_(q) {
+  switch (q.action) {
+    case 'classInfo': {
+      const c = classes_().filter(function (x) { return x.code === String(q.code); })[0];
+      if (!c) return no_('no_class');
+      return { ok: true, classId: c.id, name: c.name, nos: students_(c).filter(function (s) { return s.active; }).map(function (s) { return s.no; }) };
+    }
+    case 'classes': return { ok: true, classes: classes_().map(function (c) { return { id: c.id, name: c.name }; }) };
+    case 'login': return login_(q);
+    case 'me': {
+      const r = byToken_(q.token);
+      return r ? { ok: true, me: me_(r.c, r.st) } : no_('unauthorized');
+    }
+    case 'save': {
+      const r = byToken_(q.token);
+      if (!r) return no_('unauthorized');
+      const res = locked_(function () { return saveDay_(r.c, r.st, q); });
+      if (res.ok) res.me = me_(r.c, r.st); // 읽기는 줄을 비켜 준 뒤에
+      return res;
+    }
+    case 'teacherLogin': return teacherLogin_(q);
+  }
+  const c = teacherClass_(q.teacher);
+  if (!c) return no_('unauthorized');
+  switch (q.action) {
+    case 'getClass': return { ok: true, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), speed: speed_(c) };
+    case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)) };
+    case 'saveStages': return locked_(function () { return saveStages_(c, q); });
+    case 'saveStudent': return locked_(function () { return saveStudent_(c, q); });
+    case 'resetPin': return locked_(function () {
+      const st = students_(c).filter(function (s) { return s.no === Number(q.no); })[0];
+      if (!st) return no_('not_found');
+      const pin = pin_();
+      studentSheet_().getRange(st.row, 3).setValue(hash_('s|' + c.id + '|' + st.no + '|' + pin));
+      CacheService.getScriptCache().remove('f|' + c.id + '|' + st.no);
+      return { ok: true, pin: pin };
+    });
+    default: return no_('unknown_action');
+  }
+}
+function no_(error, more) { return Object.assign({ ok: false, error: error }, more || {}); }
+function locked_(fn) { const l = LockService.getScriptLock(); if (!l.tryLock(12000)) return no_('busy'); try { return fn(); } finally { l.releaseLock(); } }
+
+// ---------- 시트 ----------
+function classSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName('반');
+  if (!sh) { sh = ss.insertSheet('반'); sh.getRange(1, 1, 1, CLASS_HEAD.length).setValues([CLASS_HEAD]); sh.setFrozenRows(1); }
+  return sh;
+}
+function read_(sh, n) { const last = sh.getLastRow(); return last < 2 ? [] : sh.getRange(2, 1, last - 1, n).getValues(); }
+function parse_(t) { try { return JSON.parse(t) || {}; } catch (e) { return {}; } }
+function classes_() {
+  return read_(classSheet_(), 8).map(function (r, i) {
+    return { row: i + 2, id: String(r[0]), name: String(r[1]), grade: Number(r[2]), code: String(r[3]), pw: String(r[5]), move: String(r[6]), stages: parse_(r[7]) };
+  }).filter(function (c) { return c.id; });
+}
+function findClass_(id) { return classes_().filter(function (c) { return c.id === String(id); })[0] || null; }
+function clsView_(c) { return { id: c.id, name: c.name, grade: c.grade, code: c.code, move: c.move, stages: c.stages }; }
+function studentSheet_() { return tab_('학생', STUDENT_HEAD); }
+function students_(c) {
+  return read_(studentSheet_(), 6).map(function (r, i) {
+    return { row: i + 2, no: Number(r[0]), name: String(r[1]), pin: String(r[2]), active: String(r[3]) !== 'N', current: String(r[4]), over: parse_(r[5]) };
+  }).filter(function (s) { return s.no; }).sort(function (a, b) { return a.no - b.no; });
+}
+function view_(s) { return { no: s.no, name: s.name, active: s.active, current: s.current, over: s.over }; }
+
+// ---------- 비밀값과 토큰 ----------
+function secret_() {
+  const p = PropertiesService.getScriptProperties();
+  let s = p.getProperty('SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); p.setProperty('SECRET', s); }
+  return s;
+}
+function hash_(text) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(text, secret_())).replace(/=+$/, ''); }
+function rand_(n) { return parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 8), 16) % n; }
+function pin_() { return String(rand_(10000)).padStart(4, '0'); }
+function randomPw_() { const abc = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; for (let i = 0; i < 10; i++) s += abc[rand_(abc.length)]; return s; }
+function day_(ms) { return Utilities.formatDate(ms ? new Date(ms) : new Date(), TZ, 'yyyy-MM-dd'); }
+function sig_(kind, id, no, issued, pw) { return hash_(['token', kind, id, no, issued, pw].join('|')); }
+
+function guard_(key, good) {
+  const cache = CacheService.getScriptCache(), n = Number(cache.get(key) || 0);
+  if (n >= MAX_FAILS) return no_('locked');
+  if (good) { cache.remove(key); return null; }
+  cache.put(key, String(n + 1), LOCK_SEC);
+  return n + 1 >= MAX_FAILS ? no_('locked') : no_('wrong', { left: MAX_FAILS - n - 1 });
+}
+function login_(q) {
+  const c = findClass_(q.classId);
+  if (!c) return no_('no_class');
+  const no = Number(q.no), st = students_(c).filter(function (s) { return s.no === no && s.active; })[0];
+  const bad = guard_('f|' + c.id + '|' + no, !!st && /^\d{4}$/.test(String(q.pin)) && st.pin === hash_('s|' + c.id + '|' + no + '|' + q.pin));
+  if (bad) return bad;
+  const issued = String(Date.now());
+  return { ok: true, token: [c.id, no, issued, sig_('s', c.id, no, issued, st.pin)].join('.'), me: me_(c, st) };
+}
+// 학생 토큰은 그날 하루만 쓸 수 있다. 비밀번호를 바꾸면 바로 끊긴다
+function byToken_(token) {
+  const p = String(token || '').split('.');
+  if (p.length !== 4 || day_(Number(p[2])) !== day_()) return null;
+  const c = findClass_(p[0]), st = c && students_(c).filter(function (s) { return s.no === Number(p[1]) && s.active; })[0];
+  return st && sig_('s', c.id, st.no, p[2], st.pin) === p[3] ? { c: c, st: st } : null;
+}
+function teacherLogin_(q) {
+  const c = findClass_(q.classId);
+  if (!c) return no_('no_class');
+  const bad = guard_('t|' + c.id, c.pw === hash_('t|' + c.id + '|' + String(q.pw || '')));
+  if (bad) return bad;
+  const issued = String(Date.now());
+  return { ok: true, token: [c.id, 't', issued, sig_('t', c.id, 't', issued, c.pw)].join('.') };
+}
+function teacherClass_(token) {
+  const p = String(token || '').split('.');
+  if (p.length !== 4 || p[1] !== 't' || !(Date.now() - Number(p[2]) < TEACHER_HOURS * 3600e3)) return null;
+  const c = findClass_(p[0]);
+  return c && sig_('t', c.id, 't', p[2], c.pw) === p[3] ? c : null;
+}
+
+// ---------- 단계 ----------
+function open_(c, over) {
+  const t = day_();
+  return STAGES.filter(function (s) {
+    if (!s[2] || over[s[0]] === 'off') return false;
+    if (over[s[0]] === 'on') return true;
+    const x = c.stages[s[0]];
+    return !!(x && x.on && (!x.from || x.from <= t));
+  }).map(function (s) { return s[0]; });
+}
+function nearest_(cur, open) {
+  if (!open.length) return null;
+  const i = Math.max(0, at_(cur)), below = open.filter(function (id) { return at_(id) <= i; });
+  return below.length ? below[below.length - 1] : open[0];
+}
+function me_(c, st) {
+  const open = open_(c, st.over), days = days_(c).filter(function (d) { return d.no === st.no; }), now = days.filter(function (d) { return d.date === day_(); })[0];
+  return { no: st.no, name: st.name, className: c.name, open: open, current: nearest_(st.current, open), days: days.filter(function (d) { return d.done; }), notes: notesOf_(c, st.no),
+    day: now ? parse_(tab_('하루기록', DAY_HEAD).getRange(now.row, 13).getValues()[0][0]) : null };
+}
+
+// ---------- 하루 기록과 오답 노트 ----------
+function tab_(name, head) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) { sh = ss.insertSheet(name); sh.getRange(1, 1, 1, head.length).setValues([head]); sh.setFrozenRows(1); }
+  return sh;
+}
+// 문제별 기록(13번째 칸)은 길어서 필요할 때 한 줄만 읽는다
+function days_(c) {
+  return read_(tab_('하루기록', DAY_HEAD), 12).map(function (r, i) {
+    return { row: i + 2, date: String(r[1]), no: Number(r[2]), stage: String(r[3]), score: Number(r[4]), total: Number(r[5]), fixed: Number(r[6]), failed: Number(r[7]), nowOk: Number(r[8]), nowN: Number(r[9]), ms: Number(r[10]) * 1000, done: String(r[11]) === 'Y' };
+  });
+}
+// 오늘 학생 태블릿에서 잰 시간: 로그인 평균, 가장 느린 저장
+function speed_(c) {
+  const rows = days_(c).filter(function (d) { return d.date === day_(); });
+  if (!rows.length) return null;
+  const a = rows[0].row, b = rows[rows.length - 1].row, v = tab_('하루기록', DAY_HEAD).getRange(a, 14, b - a + 1, 2).getValues();
+  const pick = function (k) { return v.map(function (r) { return Number(r[k]) || 0; }).filter(Boolean); }, login = pick(0), save = pick(1);
+  return { n: rows.length, login: login.length ? login.reduce(function (x, y) { return x + y; }, 0) / login.length : 0, save: save.length ? Math.max.apply(null, save) : 0 };
+}
+function sec_(ms) { const n = Number(ms); return n > 0 && n < 6e5 ? Math.round(n / 100) / 10 : ''; }
+function daysOf_(c, no) { return days_(c).filter(function (d) { return d.no === no && d.done; }); }
+function notesOf_(c, no) {
+  return read_(tab_('오답노트', NOTE_HEAD), 10).filter(function (r) { return Number(r[2]) === no; }).map(function (r) {
+    const x = parse_(r[9]);
+    return { id: String(r[0]).split('|')[1], date: String(r[1]), p: x.p, v: x.v, m: x.m || [], g: String(r[5]), fixed: String(r[7]), rv: Number(r[8]) || 0 };
+  }).filter(function (n) { return n.p; });
+}
+function upsert_(sh, row) {
+  const ids = read_(sh, 1);
+  let at = ids.length + 2;
+  for (let i = 0; i < ids.length; i++) if (String(ids[i][0]) === row[0]) { at = i + 2; break; }
+  sh.getRange(at, 1, 1, row.length).setNumberFormat('@').setValues([row.map(function (v) { return String(v).replace(/^[=+@]+/, ''); })]);
+}
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+function saveDay_(c, st, q) {
+  const d = q.day || {}, items = d.items, oldest = day_(Date.now() - 14 * 864e5);
+  if (!DATE.test(d.date) || d.date > day_() || d.date < oldest || at_(d.stage) < 0 || !Array.isArray(items) || !items.length || items.length > 20) return no_('bad_input');
+  const body = JSON.stringify({ date: d.date, stage: d.stage, items: items, ms: Number(d.ms) || 0 });
+  if (body.length > 45000) return no_('bad_input');
+  const n = function (f) { return items.filter(f).length; }, is = function (s) { return function (x) { return x.st === s; }; };
+  const now = function (x) { return x.role === 'now'; }, done = items.every(function (x) { return x.st === 'ok' || x.st === 'fixed' || x.st === 'fail'; });
+  const had = days_(c).some(function (x) { return x.no === st.no && x.date === d.date && x.done; });
+  // 이미 끝낸 날을 덜 푼 기록으로 덮어쓰지 않는다
+  if (!had || done) upsert_(tab_('하루기록', DAY_HEAD), [d.date + '-' + st.no, d.date, st.no, d.stage, n(is('ok')), items.length, n(is('fixed')), n(is('fail')),
+    n(function (x) { return now(x) && x.st === 'ok'; }), n(now), Math.round((Number(d.ms) || 0) / 1000), done ? 'Y' : 'N', body, sec_(q.lag && q.lag.login), sec_(q.lag && q.lag.save)]);
+  (Array.isArray(q.notes) ? q.notes : []).slice(0, 20).forEach(function (x) {
+    if (!/^\d{4}-\d{2}-\d{2}-\d{2}$/.test(x.id) || !DATE.test(x.date) || !x.p || at_(x.p.s) < 0) return;
+    const work = JSON.stringify({ p: x.p, v: x.v, m: x.m });
+    if (work.length > 5000) return;
+    upsert_(tab_('오답노트', NOTE_HEAD), [st.no + '|' + x.id, x.date, st.no, x.p.s, String(x.p.text || x.p.a + ' ' + x.p.op + ' ' + x.p.b).slice(0, 60), String(x.g || '').slice(0, 30), (Array.isArray(x.m) ? x.m : []).join(', ').slice(0, 60),
+      DATE.test(x.fixed) ? x.fixed : '', Number(x.rv) || 0, work]);
+  });
+  if (done && !had && c.move === 'auto') {
+    const open = open_(c, st.over), cur = nearest_(st.current, open), next = moveStage_(cur, open, daysOf_(c, st.no));
+    if (next && next !== st.current) { studentSheet_().getRange(st.row, 5).setValue(next); st.current = next; }
+  }
+  return { ok: true };
+}
+// js/practice.js의 moveStage와 같은 규칙
+function moveStage_(cur, open, days) {
+  const two = days.sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 2), at = open.indexOf(cur);
+  if (two.length < 2 || at < 0 || two.some(function (d) { return d.stage !== cur || !d.nowN; })) return cur;
+  if (two.every(function (d) { return d.nowOk / d.nowN >= 0.8; })) return open[at + 1] || cur;
+  if (two.every(function (d) { return d.nowOk / d.nowN < 0.5; })) return open[at - 1] || cur;
+  return cur;
+}
+
+function saveStages_(c, q) {
+  const out = {};
+  Object.keys(q.stages || {}).forEach(function (id) {
+    const v = q.stages[id];
+    if (ready_(id) && v && v.on) out[id] = { on: true, from: /^\d{4}-\d{2}-\d{2}$/.test(v.from) ? v.from : '' };
+  });
+  c.stages = out;
+  c.move = q.move === 'teacher' ? 'teacher' : 'auto';
+  classSheet_().getRange(c.row, 7, 1, 2).setValues([[c.move, JSON.stringify(out)]]);
+  return { ok: true, cls: clsView_(c) };
+}
+function saveStudent_(c, q) {
+  const no = Number(q.no), name = String(q.name || '').trim().replace(/^[=+\-@]+/, '').slice(0, 20); // 수식으로 읽히는 글자는 뺀다
+  if (!(no >= 1 && no <= 99 && no % 1 === 0) || !name || at_(q.current) < 0) return no_('bad_input');
+  const over = {};
+  Object.keys(q.over || {}).forEach(function (id) { if (ready_(id) && (q.over[id] === 'on' || q.over[id] === 'off')) over[id] = q.over[id]; });
+  const sh = studentSheet_(), old = students_(c).filter(function (s) { return s.no === no; })[0];
+  const pin = old ? null : pin_();
+  const row = old ? old.row : sh.getLastRow() + 1;
+  sh.getRange(row, 1, 1, 6).setNumberFormat('@').setValues([[String(no), name, old ? old.pin : hash_('s|' + c.id + '|' + no + '|' + pin), q.active === false ? 'N' : 'Y', q.current, JSON.stringify(over)]]);
+  const res = { ok: true, students: students_(c).map(view_) };
+  if (pin) res.pin = pin;
+  return res;
+}

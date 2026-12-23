@@ -1,0 +1,100 @@
+// 문제 풀이와 결과 화면
+import { $, $$, esc, app } from './ui.js';
+import { byId, stageName } from './stages.js';
+import { buildModel, emptyVals, check, solved, given, textOf, MISTAKES } from './calc.js';
+import { summary, MAX_TRIES } from './practice.js';
+import { boardHtml, openWork } from './board.js';
+import { stamp } from './records.js';
+
+const ROLE = { mix: '앞에서 배운 문제', review: '오답 복습' };
+const segs = (day, at) => `<div class="segs" role="img" aria-label="${day.items.length}문제 가운데 ${day.items.filter((x) => x.st).length}문제 풀었음">${day.items.map((x, i) => `<i class="${x.st} ${i === at ? 'at' : ''}"></i>`).join('')}</div>`;
+
+/** cb.change(day): 바뀔 때마다, cb.judged(item, i): 한 문제가 끝날 때, cb.done(), cb.exit() */
+export function solve(day, cb) {
+  const at = day.items.findIndex((x) => !x.st);
+  if (at < 0) { cb.done(); return; }
+  const it = day.items[at], m = buildModel(it.p), s = byId[it.p.s];
+  let vals = it.v || emptyVals(m), wrong = [], phase = 'solve', pen = false, tick = Date.now();
+  let sel = m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : -1;
+  const clock = () => { const n = Date.now(); day.ms += Math.min(n - tick, 120000); tick = n; };
+  app().innerHTML = `<div class="bar"><button class="link" id="exit">그만하기</button>${segs(day, at)}<b>${at + 1} / ${day.items.length}</b></div>
+    <main class="solve"><section class="work2"><div class="tag" style="--c:var(--${s.op})">${stageName(s)}${ROLE[it.role] ? `, ${ROLE[it.role]}` : ''}</div><div class="stagebox"><div id="bd"></div><canvas id="memo" hidden></canvas></div>
+      <div class="row tools"><div><button class="btn" id="pen" aria-pressed="false">메모 펜</button> <button class="btn" id="wipe" hidden>메모 지우기</button></div>${m.type === 'grid' && m.cells.some((c) => c.in && !c.fin) && !it.n ? '<button class="btn" id="quick">답만 넣기</button>' : ''}</div></section>
+    <aside class="side"><div class="fb" id="fb" role="status"></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}<button class="word" data-k="del">지우기</button><button data-k="0">0</button><button class="word go" data-k="ok">확인</button></div></aside></main>`;
+  const say = (html, cls = '') => { $('#fb').className = `fb ${cls}`; $('#fb').innerHTML = html; };
+  const draw = () => {
+    $('#bd').innerHTML = boardHtml(m, phase === 'fail' ? solved(m) : vals, { sel: phase === 'solve' ? sel : -1, wrong: phase === 'solve' ? wrong : [], live: phase === 'solve', answer: phase === 'fail' });
+    $$('#bd [data-i]').forEach((b) => { b.onclick = () => { sel = Number(b.dataset.i); draw(); }; });
+    $$('.pad button').forEach((b) => { b.disabled = phase !== 'solve'; });
+    $('.pad .go').disabled = phase !== 'solve' || !(m.type === 'answer' ? vals : vals.some((v) => v !== ''));
+  };
+  const keep = () => { it.v = vals; cb.change(day); };
+  const press = (k) => {
+    if (phase !== 'solve') return;
+    if (k === 'ok') { if (!$('.pad .go').disabled) judge(); return; }
+    if (m.type === 'answer') { vals = k === 'del' ? vals.slice(0, -1) : (vals + k).slice(0, 5); wrong = []; } else {
+      const o = m.order.indexOf(sel);
+      vals = [...vals];
+      if (k === 'del') { if (vals[sel] === '' && o > 0) sel = m.order[o - 1]; vals[sel] = ''; wrong = wrong.filter((i) => i !== sel); } else {
+        vals[sel] = k; wrong = wrong.filter((i) => i !== sel);
+        const later = m.order.slice(o + 1);
+        const next = it.n ? wrong[0] ?? later.find((i) => vals[i] === '') : quick ? later.find((i) => m.cells[i].fin && vals[i] === '') : later[0];
+        if (next != null && o >= 0) sel = next;
+      }
+    }
+    keep(); draw();
+  };
+  let quick = false;
+  const finish = (st) => { it.st = st; phase = st === 'fail' ? 'fail' : 'done'; clock(); cb.judged(it, at); draw(); $$('.segs i')[at].className = `${st} at`; };
+  function judge() {
+    const res = check(m, vals);
+    it.n += 1; quick = false; if ($('#quick')) $('#quick').remove();
+    if (res.good) {
+      delete it.v; finish(it.n === 1 ? 'ok' : 'fixed');
+      say(it.n === 1 ? '<b>맞았어요!</b>' : '<b>고쳐서 맞혔어요!</b>', 'good');
+      setTimeout(() => { if ($('#bd')?.isConnected && phase === 'done') solve(day, cb); }, 900);
+      return;
+    }
+    it.m.push(res.type);
+    const [name, msg] = MISTAKES[res.type];
+    if (it.n >= MAX_TRIES) {
+      it.v = vals; it.g = given(m, vals); finish('fail');
+      say(`<b>정답 풀이를 천천히 살펴봐요.</b><p>${it.role === 'review' ? '이 문제는 내일 다시 복습으로 나와요.' : '이 문제는 오답 노트에 넣었어요. 내일 비슷한 문제로 다시 만나요.'}</p><button class="btn main" id="next">${day.items.some((x) => !x.st) ? '다음 문제' : '결과 보기'}</button>`);
+      $('#next').onclick = () => solve(day, cb); $('#next').focus();
+      return;
+    }
+    wrong = m.type === 'answer' ? [0] : res.wrong;
+    if (res.quick) { sel = m.order[0]; } else if (m.type === 'grid') sel = res.first;
+    clock(); keep(); draw();
+    say(`<b>${res.quick ? '답이 달라요.' : msg}</b><p>${it.n >= 2 || res.quick ? res.hint : m.type === 'grid' ? '빨간 칸을 고쳐요.' : '다시 풀어 봐요.'}</p><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`, 'no');
+  }
+  $$('.pad button').forEach((b) => { b.onclick = () => press(b.dataset.k); });
+  document.onkeydown = (e) => { if (e.ctrlKey || e.metaKey || $('dialog')) return; if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'Enter' && e.target.id !== 'next') { e.preventDefault(); press('ok'); } };
+  $('#exit').onclick = () => { clock(); keep(); document.onkeydown = null; cb.exit(); };
+  if ($('#quick')) $('#quick').onclick = () => { quick = true; sel = m.order.find((i) => m.cells[i].fin); say('<b>답 칸만 채우고 확인을 눌러요.</b><p>틀리면 칸에 차례로 풀어요.</p>'); draw(); };
+  memo($('#memo'), () => pen);
+  $('#pen').onclick = () => { pen = !pen; $('#memo').hidden = !pen && !$('#memo').dataset.used; $('#memo').style.pointerEvents = pen ? 'auto' : 'none'; $('#pen').setAttribute('aria-pressed', pen); $('#wipe').hidden = !pen; if (pen) $('#memo').fit(); };
+  $('#wipe').onclick = () => { const c = $('#memo'); c.getContext('2d').clearRect(0, 0, c.width, c.height); };
+  if (it.n) { say(`<b>이어서 풀어요.</b><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`); } else say(m.type === 'grid' ? '<b>파란 칸부터 숫자를 넣어요.</b><p class="soft">다른 칸을 눌러 옮길 수도 있어요.</p>' : '<b>답을 넣고 확인을 눌러요.</b>');
+  draw();
+}
+/** 받아올림을 적는 메모. 저장하지 않는다 */
+function memo(c) {
+  let last = null;
+  c.fit = () => { const r = c.getBoundingClientRect(), d = devicePixelRatio || 1; if (c.width === Math.round(r.width * d)) return; c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); };
+  const pt = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = (e) => { last = pt(e); c.dataset.used = 1; c.setPointerCapture(e.pointerId); };
+  c.onpointermove = (e) => { if (!last) return; const g = c.getContext('2d'), p = pt(e); g.strokeStyle = getComputedStyle(c).color; g.lineWidth = 3.5 * (devicePixelRatio || 1); g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p; };
+  c.onpointerup = c.onpointercancel = () => { last = null; };
+}
+
+const MARK = { ok: '○', fixed: '△', fail: '×' }, WORD = { ok: '한 번에 맞힘', fixed: '고쳐서 맞힘', fail: '오답 노트' };
+export function result(day, { note = '', fresh = false, exit }) {
+  document.onkeydown = null;
+  const r = summary(day), min = Math.floor(r.ms / 60000), sec = Math.round(r.ms / 1000) % 60;
+  app().innerHTML = `<div class="bar"><strong>오늘 결과</strong><button class="link" id="home">첫 화면으로</button></div><main class="work res"><section class="big">${stamp(r.score === r.total, fresh ? 'press' : '')}<div><h1>${r.total}문제 가운데 ${r.score}문제를<br>한 번에 맞혔어요</h1><p class="soft">고쳐서 맞힘 ${r.fixed}개, 오답 노트 ${r.failed}개, 걸린 시간 ${min ? `${min}분 ` : ''}${sec}초</p>${note ? `<p class="up">${esc(note)}</p>` : ''}</div></section>
+    <section class="list">${day.items.map((x) => `<${x.st === 'fail' ? 'button' : 'div'} class="li ${x.st}"><b aria-label="${WORD[x.st]}">${MARK[x.st]}</b><span>${esc(textOf(x.p))}</span><small>${WORD[x.st]}</small></${x.st === 'fail' ? 'button' : 'div'}>`).join('')}</section><button class="btn main" id="home2">첫 화면으로</button></main>`;
+  $('#home').onclick = exit; $('#home2').onclick = exit;
+  const fails = day.items.filter((x) => x.st === 'fail');
+  $$('button.li').forEach((b, i) => { b.onclick = () => openWork({ p: fails[i].p, vals: fails[i].v, title: textOf(fails[i].p), info: '빨간 칸이 틀린 곳이에요.' }); });
+}

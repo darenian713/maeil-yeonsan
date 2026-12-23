@@ -1,0 +1,107 @@
+// 체험용 서버: Apps Script와 같은 요청을 이 기기 안에서 처리한다. 실제 학생 자료를 넣지 않는다.
+import { recommended, openIds, nearest, byId, today } from './stages.js';
+import { makeDay, summary, moveStage } from './practice.js';
+import { buildModel, solved, given, check, rngOf } from './calc.js';
+const KEY = 'my:demo2';
+const NAMES = '김하늘 이도윤 박서아 최지호 정유나 강민재 조은서 윤시우 장하린 임준서 한소율 오건우 서지안 신태오 권나은 황이안 안채원 송우진 류다인 전하준 홍세아 고은찬'.split(' ');
+const SPOT = ['s9', 's11', 's8', 's9', 's10', 's6', 's11', 's7', 's9', 's11', 's4', 's8', 's10', 's9', 's11', 's5', 's7', 's10', 's9', 's3', 's8', 's11'];
+const seed = () => ({
+  cls: { id: '4-1', name: '4학년 1반', grade: 4, code: '410204', move: 'auto', stages: recommended(4) },
+  pw: 'yeonsan41',
+  students: NAMES.map((name, i) => ({ no: i + 1, name, pin: '1234', active: true, current: SPOT[i], over: i === 19 ? { r2: 'on' } : {} })),
+});
+let mem = null;
+/** 지난 4주의 지어낸 기록: 도장과 오답 노트가 비어 보이지 않게 */
+function past(st) {
+  const rng = rngOf(`past${st.no}`), days = [], notes = [], open = openIds(recommended(4)), stage = nearest(st.current, open);
+  for (let back = 28; back > 0; back--) {
+    const d = new Date(); d.setDate(d.getDate() - back);
+    if ([0, 6].includes(d.getDay()) || rng() < 0.15) continue;
+    const date = today(d), n = stage === 's9' || stage === 's11' ? 6 : 10, score = back > 1 && rng() < 0.2 ? n : n - 1 - Math.floor(rng() * 3);
+    days.push({ date, stage, score, total: n, fixed: n - score, failed: 0, nowOk: 3, nowN: 5, ms: 300000 + Math.floor(rng() * 240000), done: true });
+    if (score < n && notes.length < 5 && rng() < 0.45) {
+      const p = makeDay({ date, classId: 'demo', no: st.no, stage, open }).items[0].p, m = buildModel(p);
+      let v = solved(m);
+      if (m.type === 'answer') v = String(Number(v) + 1); else { v = [...v]; const i = m.order[Math.floor(rng() * 3)]; v[i] = String((Number(v[i] || 0) + 1 + Math.floor(rng() * 7)) % 10); if (m.cells[i].ok.includes(v[i])) v[i] = String((Number(v[i]) + 1) % 10); }
+      const r = check(m, v);
+      notes.push({ id: `${date}-01`, date, p, v, g: given(m, v), m: [r.type], fixed: notes.length % 2 && days.length > 3 ? today(new Date(d.getTime() + 864e5)) : '', rv: notes.length % 2 });
+    }
+  }
+  return { days, notes, works: {} };
+}
+const load = () => { if (!mem) { try { mem = JSON.parse(localStorage.getItem(KEY)); } catch { /* 저장소를 못 쓰면 메모리만 */ } mem ||= seed(); mem.rec ||= {}; } return mem; };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { /* 메모리만 */ } };
+export const resetDemo = () => { mem = seed(); save(); };
+const fails = {};
+const no = (error, more) => ({ ok: false, error, ...more });
+const view = ({ pin, ...s }) => s;
+const rec = (db, st) => (db.rec[st.no] ||= past(st));
+
+export function demo(req) {
+  const db = load(), a = req.action;
+  const me = (st) => {
+    const open = openIds(db.cls.stages, st.over);
+    return { no: st.no, name: st.name, className: db.cls.name, open, current: nearest(st.current, open), days: rec(db, st).days, notes: rec(db, st).notes, day: rec(db, st).works[today()] || null };
+  };
+  if (a === 'classInfo') return req.code === db.cls.code
+    ? { ok: true, classId: db.cls.id, name: db.cls.name, nos: db.students.filter((s) => s.active).map((s) => s.no) } : no('no_class');
+  if (a === 'login') {
+    const st = db.students.find((s) => s.no === req.no && s.active), k = `s${req.no}`;
+    if ((fails[k] || 0) >= 5) return no('locked');
+    if (!st || st.pin !== req.pin) { fails[k] = (fails[k] || 0) + 1; return fails[k] >= 5 ? no('locked') : no('wrong', { left: 5 - fails[k] }); }
+    fails[k] = 0;
+    return { ok: true, token: `demo.${st.no}`, me: me(st) };
+  }
+  if (a === 'me') {
+    const st = db.students.find((s) => `demo.${s.no}` === req.token && s.active);
+    return st ? { ok: true, me: me(st) } : no('unauthorized');
+  }
+  if (a === 'save') {
+    const st = db.students.find((s) => `demo.${s.no}` === req.token && s.active);
+    if (!st) return no('unauthorized');
+    const r = rec(db, st), sm = summary(req.day), had = r.days.some((d) => d.date === sm.date);
+    r.works = { [req.day.date]: req.day };
+    for (const n of req.notes || []) r.notes = [...r.notes.filter((x) => x.id !== n.id), n];
+    if (sm.done) {
+      r.days = [...r.days.filter((d) => d.date !== sm.date), sm];
+      const open = openIds(db.cls.stages, st.over);
+      if (!had && db.cls.move === 'auto') st.current = moveStage(nearest(st.current, open), open, r.days);
+    }
+    save();
+    return { ok: true, me: me(st) };
+  }
+  if (a === 'classes') return { ok: true, classes: [{ id: db.cls.id, name: db.cls.name }] };
+  if (a === 'teacherLogin') {
+    if ((fails.t || 0) >= 5) return no('locked');
+    if (req.pw !== db.pw) { fails.t = (fails.t || 0) + 1; return fails.t >= 5 ? no('locked') : no('wrong', { left: 5 - fails.t }); }
+    fails.t = 0;
+    return { ok: true, token: 'demo.teacher' };
+  }
+  if (req.teacher !== 'demo.teacher') return no('unauthorized');
+  if (a === 'getClass') return { ok: true, cls: db.cls, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no) };
+  if (a === 'record') {
+    const st = db.students.find((s) => s.no === req.no);
+    return st ? { ok: true, days: rec(db, st).days, notes: rec(db, st).notes } : no('not_found');
+  }
+  if (a === 'saveStages') {
+    db.cls.stages = Object.fromEntries(Object.entries(req.stages).filter(([id, v]) => byId[id]?.ready && v.on));
+    db.cls.move = req.move === 'teacher' ? 'teacher' : 'auto';
+    save();
+    return { ok: true, cls: db.cls };
+  }
+  if (a === 'saveStudent') {
+    let st = db.students.find((s) => s.no === req.no), pin;
+    if (!st) { pin = newPin(); st = { no: req.no, pin }; db.students.push(st); db.students.sort((x, y) => x.no - y.no); }
+    Object.assign(st, { name: req.name, active: req.active !== false, current: req.current, over: req.over || {} });
+    save();
+    return { ok: true, students: db.students.map(view), pin };
+  }
+  if (a === 'resetPin') {
+    const st = db.students.find((s) => s.no === req.no);
+    if (!st) return no('not_found');
+    st.pin = newPin(); fails[`s${st.no}`] = 0; save();
+    return { ok: true, pin: st.pin };
+  }
+  return no('unknown_action');
+}
+const newPin = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0');
