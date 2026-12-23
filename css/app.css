@@ -44,6 +44,7 @@ button:disabled{cursor:default}
 .pad button:hover{background:var(--line)}.pad button:active{background:var(--main);color:var(--on)}.pad .word{font-size:16px}
 .nos{display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:8px}
 .nos button{height:56px;border-radius:14px;background:var(--panel);font-size:20px;font-weight:750}.nos button:hover{background:var(--main);color:var(--on)}
+.nos p{grid-column:1/-1}
 .row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
 .demo{background:var(--panel);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--soft)}.demo b{color:var(--ink)}
 
