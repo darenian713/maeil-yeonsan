@@ -120,3 +120,16 @@ test('분수와 소수: 크기가 같은 답은 맞게, 실수는 까닭에 맞�
   const sh = { s: 's28', op: '÷', a: 156, b: 12, da: 2, db: 1, text: '1.56 ÷ 1.2' }; assert.equal(run(sh, '15.6', 12, '1.3'), 'ok'); assert.equal(run(sh, 156, 120, '1.3'), 'ok'); assert.equal(run(sh, 156, 12, '1.3'), 'shift'); assert.equal(run(sh, '15.6', 12, 13), 'point');
   assert.equal(answerOf({ s: 's26', op: '÷', a: 300, b: 4, dp: 2, text: '3 ÷ 4' }), '0.75'); assert.equal(answerOf({ s: 's15', op: '-', a: 520, b: 146, dp: 2, text: '' }), '3.74');
 });
+
+test('분수 칸: 분모부터 쓰고, 다 쓰면 넘어간다', () => {
+  const M = (p) => buildModel({ text: 'x', ...p });
+  // 그대로 쓰면 '다음'을 누르지 않아도 순서대로 끝까지 간다 (소수점 칸은 빼고)
+  for (const s of ['s12', 's13', 's19', 's20', 's21', 's23', 's24', 's27']) { const rng = rngOf(`f${s}`); for (let k = 0; k < 300; k++) {
+    const m = buildModel(makeProblem(s, rng)), v = emptyVals(m); assert.deepEqual([...m.order].sort((a, b) => a - b), m.fields.map((_, i) => i));
+    for (const i of m.order) { const t = m.fields[i].v; for (let n = 1; n <= t.length; n++) { v[i] = t.slice(0, n); assert.equal(m.full(i, v), n === t.length, `${s} ${m.text} ${i} ${v}`); } }
+    for (let i = 0; i < m.fields.length; i++) if (m.fields[i].den) assert.ok(m.order.indexOf(i) < m.order.indexOf(i - 1));
+  } }
+  const m = M({ s: 's12', op: '+', a: [0, 1, 7], b: [0, 3, 7] }); assert.equal(m.full(1, ['', '1']), false); assert.equal(m.full(1, ['', '7']), true); // 14를 쓰려는 학생은 기다려 준다
+  const c = M({ s: 's19', op: '통', a: [0, 1, 4], b: [0, 3, 8] }); // 8도 32도 쓸 수 있다
+  assert.deepEqual(['8', '3', '32'].map((x) => c.full(1, ['', x, '', ''])), [true, false, true]); assert.deepEqual(['2', '8'].map((x) => c.full(0, [x, '8', '', ''])), [true, true]); assert.equal(c.full(2, ['8', '32', '1', '32']), false); assert.equal(c.full(2, ['8', '32', '12', '32']), true);
+});

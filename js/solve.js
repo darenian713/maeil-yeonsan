@@ -15,7 +15,7 @@ export function solve(day, cb) {
   if (at < 0) { cb.done(); return; }
   const it = day.items[at], m = buildModel(it.p), s = byId[it.p.s];
   let vals = it.v || emptyVals(m), wrong = [], quick = false, walk = null, ltr = false, phase = 'solve', pen = mem.get('pen', false), tick = Date.now();
-  let sel = m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : m.type === 'form' ? Math.max(0, vals.indexOf('')) : -1;
+  let sel = m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : m.type === 'form' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : -1;
   const clock = () => { const n = Date.now(); day.ms += Math.min(n - tick, 120000); tick = n; };
   app().innerHTML = `<div class="bar"><button class="link" id="exit">그만하기</button>${segs(day, at)}<b>${at + 1} / ${day.items.length}</b></div>
     <main class="solve"><section class="work2"><div class="tag" style="--c:var(--${s.op})">${esc(s.name)}${ROLE[it.role] ? `, ${ROLE[it.role]}` : ''}</div><div class="stagebox"><div id="bd"></div><canvas id="memo" hidden></canvas></div>
@@ -33,7 +33,7 @@ export function solve(day, cb) {
     $('.pad .go').disabled = phase !== 'solve' || !(m.type === 'answer' ? vals : vals.some((v) => v !== ''));
   };
   /** 식 칸: 다음에 채울 칸. 다 채웠으면 null */
-  const after = () => { if (m.type !== 'form' || phase !== 'solve') return null; const todo = m.order.filter((i) => i !== sel && (vals[i] === '' || wrong.includes(i)) && (!quick || m.fields[i].fin)); return todo.find((i) => i > sel) ?? todo[0] ?? null; };
+  const after = () => { if (m.type !== 'form' || phase !== 'solve') return null; const todo = m.order.filter((i) => i !== sel && (vals[i] === '' || wrong.includes(i)) && (!quick || m.fields[i].fin)); return todo.find((i) => m.order.indexOf(i) > m.order.indexOf(sel)) ?? todo[0] ?? null; };
   const keep = () => { it.v = vals; cb.change(day); };
   const press = (k) => {
     if (phase !== 'solve') return;
@@ -42,9 +42,12 @@ export function solve(day, cb) {
       vals = emptyVals(m); wrong = []; ltr = false; walk = null;
       if (m.type !== 'answer') sel = m.order.find((i) => !quick || (m.fields || m.cells)[i].fin);
     } else if (m.type === 'form') {
+      // 빈칸에서 지우면 앞에 쓴 칸으로 되돌아간다
+      if (k === 'del' && vals[sel] === '') sel = m.order[Math.max(0, m.order.indexOf(sel) - 1)];
       const old = wrong.includes(sel) ? '' : vals[sel], t = k === 'del' ? old.slice(0, -1) : (old + k).slice(0, 5);
       if (k === '.' && (!m.fields[sel].dec || !old || old.includes('.'))) return;
       vals = vals.map((v, i) => (i === sel ? t : v)); wrong = wrong.filter((i) => i !== sel);
+      if (k !== 'del' && m.full(sel, vals)) sel = after() ?? sel;
     } else if (m.type === 'answer') { vals = k === 'del' ? vals.slice(0, -1) : (vals + k).slice(0, 5); wrong = []; } else {
       const o = m.order.indexOf(sel);
       vals = [...vals];
@@ -60,7 +63,7 @@ export function solve(day, cb) {
   };
   /** 화살표 키: 같은 줄의 옆 칸으로 */
   const step = (d) => {
-    if (phase === 'solve' && m.type === 'form') { sel = Math.min(m.fields.length - 1, Math.max(0, sel + d)); draw(); return; }
+    if (phase === 'solve' && m.type === 'form') { sel = m.order[m.order.indexOf(sel) + d] ?? sel; draw(); return; }
     if (phase !== 'solve' || m.type !== 'grid') return;
     const c = m.cells[sel], row = m.cells.map((x, i) => [x, i]).filter(([x]) => x.in && x.r === c.r && (x.c - c.c) * d > 0).sort((a, b) => (a[0].c - b[0].c) * d);
     if (row.length) { sel = row[0][1]; draw(); }
@@ -106,7 +109,7 @@ export function solve(day, cb) {
   $('#rub').onclick = () => rub(!$('#memo').rub);
   $('#pen').onclick = () => { pen = !pen; mem.set('pen', pen); rub(false); setPen(); };
   $('#wipe').onclick = () => { const c = $('#memo'); c.getContext('2d').clearRect(0, 0, c.width, c.height); rub(false); };
-  if (it.n) { say(`<b>이어서 풀어요.</b><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`); } else say(m.type === 'grid' ? '<b>파란 칸부터 숫자를 넣어요.</b><p class="soft">고치고 싶은 칸을 누르면 그 칸으로 옮겨 가요.</p>' : m.type === 'form' ? '<b>파란 칸에 수를 넣어요.</b><p class="soft">한 칸을 채우면 다음을 눌러요. 다른 칸을 눌러 옮겨 갈 수도 있어요.</p>' : '<b>답을 넣고 확인을 눌러요.</b>');
+  if (it.n) { say(`<b>이어서 풀어요.</b><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`); } else say(m.type === 'grid' ? '<b>파란 칸부터 숫자를 넣어요.</b><p class="soft">고치고 싶은 칸을 누르면 그 칸으로 옮겨 가요.</p>' : m.type === 'form' ? `<b>파란 칸에 수를 넣어요.</b><p class="soft">${m.fields.some((x) => x.den) ? '분모부터 써요. ' : ''}다 쓰면 다음 칸으로 넘어가고, 안 넘어가면 다음을 눌러요.</p>` : '<b>답을 넣고 확인을 눌러요.</b>');
   draw();
   setPen();
 }
