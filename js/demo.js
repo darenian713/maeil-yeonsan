@@ -1,11 +1,12 @@
 // 체험용 서버: Apps Script와 같은 요청을 이 기기 안에서 처리한다. 실제 학생 자료를 넣지 않는다.
+import { CONFIG } from './config.js';
 import { recommended, openIds, moreIds, byId, today } from './stages.js';
 import { makeDay, summary, byType, countOf } from './practice.js';
 import { buildModel, solved, given, check, rngOf } from './calc.js';
-const KEY = 'my:demo3';
+const KEY = 'my:demo4';
 const NAMES = '김하늘 이도윤 박서아 최지호 정유나 강민재 조은서 윤시우 장하린 임준서 한소율 오건우 서지안 신태오 권나은 황이안 안채원 송우진 류다인 전하준 홍세아 고은찬'.split(' ');
 // 약한 계산을 가진 학생 (번호: 계산)
-const SPOT = { 2: 's6', 5: 's11', 9: 's9', 12: 's6', 14: 's2', 17: 's6', 21: 's8' };
+const SPOT = { 2: 's6', 5: 's11', 9: 's9', 12: 's6', 14: 's2', 17: 's13', 21: 's8' };
 const seed = () => ({
   cls: { id: '4-1', name: '4학년 1반', grade: 4, code: '410204', count: 10, stages: recommended(4) },
   pw: 'yeonsan41',
@@ -24,7 +25,7 @@ function past(st) {
       const weak = it.p.s === SPOT[st.no];
       if (rng() < (weak ? 0.3 : great ? 1 : 0.92)) { it.st = 'ok'; continue; }
       const m = buildModel(it.p); let v = solved(m);
-      if (m.type === 'answer') v = String(Number(v) + 1); else { v = [...v]; const i = m.order[Math.floor(rng() * 3)]; v[i] = String((Number(v[i] || 0) + 1 + Math.floor(rng() * 7)) % 10); if (m.cells[i].ok.includes(v[i])) v[i] = String((Number(v[i]) + 1) % 10); }
+      if (m.type === 'answer') v = String(Number(v) + 1); else if (m.type === 'form') { const i = Math.floor(rng() * v.length); v = v.map((x, k) => (k === i ? String(Number(x) + 1) : x)); } else { v = [...v]; const i = m.order[Math.floor(rng() * Math.min(3, m.order.length))]; v[i] = String((Number(v[i] || 0) + 1 + Math.floor(rng() * 7)) % 10); if (m.cells[i].ok.includes(v[i])) v[i] = String((Number(v[i]) + 1) % 10); }
       it.m = [check(m, v).type]; it.st = 'fixed';
       if (notes.length < 5 && !notes.some((n) => n.date === date) && rng() < 0.5) { it.st = 'fail'; notes.push({ id: `${date}-01`, date, p: it.p, v, g: given(m, v), m: it.m, fixed: notes.length % 2 && days.length > 3 ? today(new Date(d.getTime() + 864e5)) : '', rv: notes.length % 2 }); }
     }
@@ -83,7 +84,7 @@ export function demo(req) {
     db.pw = String(req.pw).trim(); save();
     return { ok: true, token: 'demo.teacher' };
   }
-  if (a === 'getClass') return { ok: true, cls: db.cls, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no),
+  if (a === 'getClass') return { ok: true, version: CONFIG.SERVER_VERSION, cls: db.cls, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no),
     stats: Object.fromEntries(db.students.map((s) => [s.no, rec(db, s).days.map(({ date, t }) => ({ date, t }))])) };
   if (a === 'record') {
     const st = db.students.find((s) => s.no === req.no);

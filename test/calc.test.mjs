@@ -16,12 +16,20 @@ test('모든 단계: 만든 풀이가 실제 계산과 맞고, 정답은 통과�
         if (s === 's16') assert.equal(String(eval(p.text.replace(/−/g, '-').replace(/×/g, '*').replace(/÷/g, '/'))), p.ans, p.text); // eslint-disable-line no-eval
         assert.match(m.ans, /^\d+$/, p.text); continue;
       }
+      if (m.type === 'form' || p.dp) { // 답을 식의 실제 값과 견준다
+        const val = (t) => t.split(' ').reduce((x, y) => x + (y.includes('/') ? y.split('/')[0] / y.split('/')[1] : Number(y)), 0);
+        const run = /^([\d.\/ ]+) ([+−×÷]) ([\d.\/ ]+)$/.exec(p.text), ans = answerOf(p);
+        if (run) { const [x, y] = [val(run[1]), val(run[3])]; assert.ok(Math.abs(val(ans) - { '+': x + y, '−': x - y, '×': x * y, '÷': x / y }[run[2]]) < 1e-9 && val(ans) > 0, `${p.text} = ${ans}`); } else for (const t of ans.split(', ')) assert.ok(p.text.split(/, | /).some((u) => u.includes('/') && Math.abs(val(u) - val(t)) < 1e-9), `${p.text} ${ans}`);
+        assert.equal(given(m, v), ans); assert.ok(!/NaN|undefined/.test(p.text + ans)); assert.ok(p.text.length < 24);
+        if (m.type === 'form') { assert.ok(v.every((x) => x.length <= 5)); assert.equal(m.groups.flatMap((g) => g.f).length, m.fields.length); continue; }
+      }
       const at = m.cells.map((c) => `${c.r},${c.c}`); assert.equal(new Set(at).size, at.length, JSON.stringify(p));
       assert.ok(m.cells.every((c) => c.c >= 0 && c.c < m.W && c.r < m.H));
       assert.equal(new Set(m.order).size, m.order.length);
       assert.ok(m.cells.every((c, i) => !c.in || m.order.includes(i) || c.v === ''));
       const { a, b, op } = p;
       if (op === '÷') {
+        if (p.dp) assert.equal(a % b, 0);
         assert.equal(num(m, v, 0), Math.floor(a / b)); assert.equal(num(m, v, m.H - 1), a % b);
         for (let r = 2, cur = null; r < m.H; r += 2) { assert.equal(num(m, v, r) % b, 0); if (cur != null) assert.ok(cur >= num(m, v, r)); cur = num(m, v, r + 1); }
       } else assert.equal(num(m, v, m.H - 1), { '+': a + b, '-': a - b, '×': a * b }[op]);
@@ -31,6 +39,7 @@ test('모든 단계: 만든 풀이가 실제 계산과 맞고, 정답은 통과�
 });
 test('어느 칸이든 하나를 틀리면 틀린 칸으로 잡고 힌트를 준다', () => {
   for (const s of ready) { const rng = rngOf(`w${s}`); for (let k = 0; k < 60; k++) { const m = buildModel(makeProblem(s, rng)); if (m.type === 'answer') { assert.ok(!check(m, '99999').good); continue; }
+    if (m.type === 'form') { assert.equal(check(m, emptyVals(m)).good, false); m.fields.forEach((c, i) => { for (const x of [String(Number(c.v) + 1), '', '0']) { const v = [...solved(m)]; v[i] = x; const r = check(m, v); if (x === '' && r.quick) { assert.ok(r.good); continue; } assert.ok(!r.good && r.wrong.length && MISTAKES[r.type] && r.hint && r.wrong.includes(r.first), `${s} ${m.text} ${v}`); } }); continue; }
     m.cells.forEach((c, i) => { if (!c.in) return; const v = [...solved(m)]; v[i] = String((Number(c.v || 0) + 3) % 10); const r = check(m, v); assert.deepEqual([r.good, r.wrong], [false, [i]]); assert.ok(MISTAKES[r.type] && r.hint); }); } }
 });
 const type = (p, edit) => { const m = buildModel(p), v = [...solved(m)]; edit(m, v); return check(m, v).type; };
@@ -76,7 +85,7 @@ test('틀린 문제가 몰린 계산을 찾고, 잘하게 되면 그만 넣으�
 test('칸 이동: 순서대로 쓰면 풀이 순서, 왼쪽부터 쓰면 오른쪽으로', async () => {
   const { nextCell } = await import('../js/calc.js');
   for (const s of ready) { const rng = rngOf(`n${s}`); for (let k = 0; k < 200; k++) {
-    const m = buildModel(makeProblem(s, rng)); if (m.type === 'answer') continue;
+    const m = buildModel(makeProblem(s, rng)); if (m.type !== 'grid') continue;
     // 일의 자리부터: 순서를 그대로 따라간다 (모든 칸에 숫자를 넣는다고 보고)
     let v = emptyVals(m), at = { sel: m.order[0], ltr: false }; const path = [];
     for (let n = 0; n < m.order.length; n++) { path.push(at.sel); v[at.sel] = '1'; at = nextCell(m, v, at.sel, at); }
@@ -93,4 +102,21 @@ test('칸 이동: 순서대로 쓰면 풀이 순서, 왼쪽부터 쓰면 오른�
       }
     }
   } }
+});
+
+test('분수와 소수: 크기가 같은 답은 맞게, 실수는 까닭에 맞게', () => {
+  const F = (a, op, b, s) => ({ s, op, a, b, text: 'x' }), run = (p, ...v) => { const r = check(buildModel(p), v.map(String)); return r.good ? 'ok' : r.type; };
+  const p12 = F([0, 5, 7], '+', [0, 4, 7], 's12'); // 9/7 = 1 2/7
+  assert.equal(run(p12, 9, 7, 1, 2, 7), 'ok'); assert.equal(run(p12, 9, 14, 1, 2, 7), 'den'); assert.equal(run(p12, 8, 7, 1, 2, 7), 'top'); assert.equal(run(p12, 9, 7, 2, 2, 7), 'mixed');
+  assert.equal(run(p12, '', '', 1, 2, 7), 'ok');
+  const p13 = F([3, 1, 5], '-', [1, 3, 5], 's13'); // 1 3/5
+  assert.equal(run(p13, 1, 3, 5), 'ok'); assert.equal(run(p13, 1, 6, 10), 'ok'); assert.equal(run(p13, 0, 8, 5), 'mixed'); assert.equal(run(p13, 2, 3, 5), 'borrow');
+  const p20 = F([0, 1, 4], '+', [0, 1, 6], 's20'); // 5/12
+  assert.equal(run(p20, 3, 12, 2, 12, 5, 12), 'ok'); assert.equal(run(p20, 6, 24, 4, 24, 10, 24), 'ok'); assert.equal(run(p20, 1, 4, 1, 6, 5, 12), 'common'); assert.equal(run(p20, 3, 12, 2, 12, 2, 10), 'den');
+  const cut = { s: 's19', op: '약', a: [0, 18, 24], text: '' }; assert.equal(run(cut, 3, 4), 'ok'); assert.equal(run(cut, 9, 12), 'reduce');
+  const both = { s: 's19', op: '통', a: [0, 3, 4], b: [0, 5, 6], text: '' }; assert.equal(run(both, 9, 12, 10, 12), 'ok'); assert.equal(run(both, 18, 24, 20, 24), 'ok'); assert.equal(run(both, 9, 12, 5, 6), 'common');
+  const div = F([0, 3, 4], '÷', [0, 2, 5], 's27'); assert.equal(run(div, 5, 2, 15, 8), 'ok'); assert.equal(run(div, 2, 5, 6, 20), 'flip');
+  const mul = { s: 's22', op: '×', a: 14, b: 6, da: 1, db: 1, text: '1.4 × 0.6' }; assert.equal(run(mul, 84, '0.84'), 'ok'); assert.equal(run(mul, 84, '8.4'), 'point'); assert.equal(run(mul, 74, '0.84'), 'times');
+  const sh = { s: 's28', op: '÷', a: 156, b: 12, da: 2, db: 1, text: '1.56 ÷ 1.2' }; assert.equal(run(sh, '15.6', 12, '1.3'), 'ok'); assert.equal(run(sh, 156, 120, '1.3'), 'ok'); assert.equal(run(sh, 156, 12, '1.3'), 'shift'); assert.equal(run(sh, '15.6', 12, 13), 'point');
+  assert.equal(answerOf({ s: 's26', op: '÷', a: 300, b: 4, dp: 2, text: '3 ÷ 4' }), '0.75'); assert.equal(answerOf({ s: 's15', op: '-', a: 520, b: 146, dp: 2, text: '' }), '3.74');
 });

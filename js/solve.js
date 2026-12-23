@@ -1,5 +1,5 @@
 // 문제 풀이와 결과 화면
-import { $, $$, esc, app, mem } from './ui.js';
+import { $, $$, esc, math, app, mem } from './ui.js';
 import { byId } from './stages.js';
 import { buildModel, emptyVals, nextCell, check, solved, given, textOf, MISTAKES } from './calc.js';
 import { summary, MAX_TRIES } from './practice.js';
@@ -14,25 +14,34 @@ export function solve(day, cb) {
   const at = day.items.findIndex((x) => !x.st);
   if (at < 0) { cb.done(); return; }
   const it = day.items[at], m = buildModel(it.p), s = byId[it.p.s];
-  let vals = it.v || emptyVals(m), wrong = [], phase = 'solve', pen = mem.get('pen', false), tick = Date.now();
-  let sel = m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : -1;
+  let vals = it.v || emptyVals(m), wrong = [], quick = false, ltr = false, phase = 'solve', pen = mem.get('pen', false), tick = Date.now();
+  let sel = m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : m.type === 'form' ? Math.max(0, vals.indexOf('')) : -1;
   const clock = () => { const n = Date.now(); day.ms += Math.min(n - tick, 120000); tick = n; };
   app().innerHTML = `<div class="bar"><button class="link" id="exit">그만하기</button>${segs(day, at)}<b>${at + 1} / ${day.items.length}</b></div>
     <main class="solve"><section class="work2"><div class="tag" style="--c:var(--${s.op})">${esc(s.name)}${ROLE[it.role] ? `, ${ROLE[it.role]}` : ''}</div><div class="stagebox"><div id="bd"></div><canvas id="memo" hidden></canvas></div>
-      <div class="row tools"><div><button class="btn" id="pen" aria-pressed="false">메모 펜</button> <button class="btn" id="wipe" hidden>메모 지우기</button></div>${m.type === 'grid' && m.cells.some((c) => c.in && !c.fin) && !it.n ? '<button class="btn" id="quick">답만 넣기</button>' : ''}</div></section>
-    <aside class="side"><div class="fb" id="fb" role="status"></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}<button class="word" data-k="del">지우기</button><button data-k="0">0</button><button class="word go" data-k="ok">확인</button></div></aside></main>`;
+      <div class="row tools"><div><button class="btn" id="pen" aria-pressed="false">메모 펜</button> <button class="btn" id="wipe" hidden>메모 지우기</button></div>${(m.steps || (m.type === 'grid' && m.cells.some((c) => c.in && !c.fin))) && !it.n ? '<button class="btn" id="quick">답만 넣기</button>' : ''}</div></section>
+    <aside class="side"><div class="fb" id="fb" role="status"></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}${m.point ? '<button data-k="." aria-label="소수점">.</button><button data-k="0">0</button><button class="word" data-k="del">지우기</button><button class="word go wide" data-k="ok">확인</button>' : '<button class="word" data-k="del">지우기</button><button data-k="0">0</button><button class="word go" data-k="ok">확인</button>'}</div></aside></main>`;
   const say = (html, cls = '') => { $('#fb').className = `fb ${cls}`; $('#fb').innerHTML = html; };
   const draw = () => {
     $('#bd').innerHTML = boardHtml(m, phase === 'fail' ? solved(m) : vals, { sel: phase === 'solve' ? sel : -1, wrong: phase === 'solve' ? wrong : [], live: phase === 'solve', answer: phase === 'fail' });
     $$('#bd [data-i]').forEach((b) => { b.onclick = () => { sel = Number(b.dataset.i); ltr = false; draw(); }; });
     $$('.pad button').forEach((b) => { b.disabled = phase !== 'solve'; });
+    const more = after() != null;
+    $('.pad .go').textContent = more ? '다음' : '확인';
+    if (m.type === 'form') { $('.pad .go').disabled = phase !== 'solve' || vals[sel] === '' || (!more && wrong.includes(sel)); return; }
     $('.pad .go').disabled = phase !== 'solve' || !(m.type === 'answer' ? vals : vals.some((v) => v !== ''));
   };
+  /** 식 칸: 다음에 채울 칸. 다 채웠으면 null */
+  const after = () => { if (m.type !== 'form' || phase !== 'solve') return null; const todo = m.order.filter((i) => i !== sel && (vals[i] === '' || wrong.includes(i)) && (!quick || m.fields[i].fin)); return todo.find((i) => i > sel) ?? todo[0] ?? null; };
   const keep = () => { it.v = vals; cb.change(day); };
   const press = (k) => {
     if (phase !== 'solve') return;
-    if (k === 'ok') { if (!$('.pad .go').disabled) judge(); return; }
-    if (m.type === 'answer') { vals = k === 'del' ? vals.slice(0, -1) : (vals + k).slice(0, 5); wrong = []; } else {
+    if (k === 'ok') { if ($('.pad .go').disabled) return; const n = after(); if (n == null) judge(); else { sel = n; draw(); } return; }
+    if (m.type === 'form') {
+      const old = wrong.includes(sel) ? '' : vals[sel], t = k === 'del' ? old.slice(0, -1) : (old + k).slice(0, 5);
+      if (k === '.' && (!m.fields[sel].dec || !old || old.includes('.'))) return;
+      vals = vals.map((v, i) => (i === sel ? t : v)); wrong = wrong.filter((i) => i !== sel);
+    } else if (m.type === 'answer') { vals = k === 'del' ? vals.slice(0, -1) : (vals + k).slice(0, 5); wrong = []; } else {
       const o = m.order.indexOf(sel);
       vals = [...vals];
       if (k === 'del') { if (vals[sel] === '' && o > 0) sel = m.order[o - 1]; vals[sel] = ''; wrong = wrong.filter((i) => i !== sel); } else {
@@ -43,9 +52,9 @@ export function solve(day, cb) {
     }
     keep(); draw();
   };
-  let quick = false, ltr = false;
   /** 화살표 키: 같은 줄의 옆 칸으로 */
   const step = (d) => {
+    if (phase === 'solve' && m.type === 'form') { sel = Math.min(m.fields.length - 1, Math.max(0, sel + d)); draw(); return; }
     if (phase !== 'solve' || m.type !== 'grid') return;
     const c = m.cells[sel], row = m.cells.map((x, i) => [x, i]).filter(([x]) => x.in && x.r === c.r && (x.c - c.c) * d > 0).sort((a, b) => (a[0].c - b[0].c) * d);
     if (row.length) { sel = row[0][1]; draw(); }
@@ -69,14 +78,14 @@ export function solve(day, cb) {
       return;
     }
     wrong = m.type === 'answer' ? [0] : res.wrong;
-    if (res.quick) { sel = m.order[0]; } else if (m.type === 'grid') sel = res.first;
+    if (res.quick) { sel = m.order[0]; } else if (m.type !== 'answer') sel = res.first;
     clock(); keep(); draw();
-    say(`<b>${res.quick ? '답이 달라요.' : msg}</b><p>${it.n >= 2 || res.quick ? res.hint : m.type === 'grid' ? '빨간 칸을 고쳐요.' : '다시 풀어 봐요.'}</p><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`, 'no');
+    say(`<b>${res.quick ? '답이 달라요.' : msg}</b><p>${it.n >= 2 || res.quick ? res.hint : m.type !== 'answer' ? '빨간 칸을 고쳐요.' : '다시 풀어 봐요.'}</p><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`, 'no');
   }
   $$('.pad button').forEach((b) => { b.onclick = () => press(b.dataset.k); });
-  document.onkeydown = (e) => { if (e.ctrlKey || e.metaKey || $('dialog')) return; if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') step(e.key === 'ArrowRight' ? 1 : -1); else if (e.key === 'Enter' && e.target.id !== 'next') { e.preventDefault(); press('ok'); } };
+  document.onkeydown = (e) => { if (e.ctrlKey || e.metaKey || $('dialog')) return; if (/^[\d.]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') step(e.key === 'ArrowRight' ? 1 : -1); else if (e.key === 'Enter' && e.target.id !== 'next') { e.preventDefault(); press('ok'); } };
   $('#exit').onclick = () => { clock(); keep(); document.onkeydown = null; cb.exit(); };
-  if ($('#quick')) $('#quick').onclick = () => { quick = true; sel = m.order.find((i) => m.cells[i].fin); say('<b>답 칸만 채우고 확인을 눌러요.</b><p>틀리면 칸에 차례로 풀어요.</p>'); draw(); };
+  if ($('#quick')) $('#quick').onclick = () => { quick = true; sel = m.order.find((i) => (m.fields || m.cells)[i].fin); say('<b>답 칸만 채우고 확인을 눌러요.</b><p>틀리면 칸에 차례로 풀어요.</p>'); draw(); };
   memo($('#memo'));
   // 한번 켜면 끄기 전까지 다음 문제에서도 켜져 있다
   const setPen = () => {
@@ -87,7 +96,7 @@ export function solve(day, cb) {
   };
   $('#pen').onclick = () => { pen = !pen; mem.set('pen', pen); setPen(); };
   $('#wipe').onclick = () => { const c = $('#memo'); c.getContext('2d').clearRect(0, 0, c.width, c.height); };
-  if (it.n) { say(`<b>이어서 풀어요.</b><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`); } else say(m.type === 'grid' ? '<b>파란 칸부터 숫자를 넣어요.</b><p class="soft">고치고 싶은 칸을 누르면 그 칸으로 옮겨 가요.</p>' : '<b>답을 넣고 확인을 눌러요.</b>');
+  if (it.n) { say(`<b>이어서 풀어요.</b><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`); } else say(m.type === 'grid' ? '<b>파란 칸부터 숫자를 넣어요.</b><p class="soft">고치고 싶은 칸을 누르면 그 칸으로 옮겨 가요.</p>' : m.type === 'form' ? '<b>파란 칸에 수를 넣어요.</b><p class="soft">한 칸을 채우면 다음을 눌러요. 다른 칸을 눌러 옮겨 갈 수도 있어요.</p>' : '<b>답을 넣고 확인을 눌러요.</b>');
   draw();
   setPen();
 }
@@ -116,7 +125,7 @@ export function result(day, { note = '', fresh = false, exit }) {
   document.onkeydown = null;
   const r = summary(day), min = Math.floor(r.ms / 60000), sec = Math.round(r.ms / 1000) % 60;
   app().innerHTML = `<div class="bar"><strong>오늘 결과</strong><button class="link" id="home">첫 화면으로</button></div><main class="work res"><section class="big">${stamp(r.score === r.total, fresh ? 'press' : '')}<div><h1>${r.total}문제 가운데 ${r.score}문제를<br>한 번에 맞혔어요</h1><p class="soft">고쳐서 맞힘 ${r.fixed}개, 오답 노트 ${r.failed}개, 걸린 시간 ${min ? `${min}분 ` : ''}${sec}초</p>${note ? `<p class="up">${esc(note)}</p>` : ''}</div></section>
-    <section class="list">${day.items.map((x) => `<${x.st === 'fail' ? 'button' : 'div'} class="li ${x.st}"><b aria-label="${WORD[x.st]}">${MARK[x.st]}</b><span>${esc(textOf(x.p))}</span><small>${WORD[x.st]}</small></${x.st === 'fail' ? 'button' : 'div'}>`).join('')}</section><button class="btn main" id="home2">첫 화면으로</button></main>`;
+    <section class="list">${day.items.map((x) => `<${x.st === 'fail' ? 'button' : 'div'} class="li ${x.st}"><b aria-label="${WORD[x.st]}">${MARK[x.st]}</b><span>${math(textOf(x.p))}</span><small>${WORD[x.st]}</small></${x.st === 'fail' ? 'button' : 'div'}>`).join('')}</section><button class="btn main" id="home2">첫 화면으로</button></main>`;
   $('#home').onclick = exit; $('#home2').onclick = exit;
   const fails = day.items.filter((x) => x.st === 'fail');
   $$('button.li').forEach((b, i) => { b.onclick = () => openWork({ p: fails[i].p, vals: fails[i].v, title: textOf(fails[i].p), info: '빨간 칸이 틀린 곳이에요.' }); });

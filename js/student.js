@@ -1,6 +1,6 @@
 import { api, say, isDemo } from './api.js';
 import { byId, today } from './stages.js';
-import { $, $$, esc, app, mem, toast, gate, rod } from './ui.js';
+import { $, $$, esc, math, app, mem, toast, gate, rod } from './ui.js';
 import { makeDay, summary, countOf } from './practice.js';
 import { calendar, notebook } from './records.js';
 import { solve, result } from './solve.js';
@@ -79,7 +79,7 @@ function pin() {
 /** 다음 문제를 크게: 덧셈·뺄셈·곱셈은 세로셈 모양으로 */
 function sum(t) {
   const m = /^(\d+) ([+−×]) (\d+)$/.exec(t);
-  return m ? `<div class="sum v" aria-label="${esc(t)}"><span><i></i>${m[1]}</span><span><i style="font-style:normal">${m[2]}</i>${m[3]}</span></div>` : `<div class="sum h">${esc(t)}</div>`;
+  return m ? `<div class="sum v" aria-label="${esc(t)}"><span><i></i>${m[1]}</span><span><i style="font-style:normal">${m[2]}</i>${m[3]}</span></div>` : `<div class="sum h">${math(t)}</div>`;
 }
 
 // ---------- 오늘 문제와 저장 ----------

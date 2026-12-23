@@ -5,6 +5,7 @@
  * 문제는 앱(js/stages.js, js/calc.js)에 모두 들어 있고, 여기에는 담임이 고른 범위만 저장한다.
  * 비밀번호는 그대로 저장하지 않고, 스크립트 속성의 비밀값(SECRET)으로 변환해 저장한다.
  */
+const VERSION = 3; // js/config.js의 SERVER_VERSION과 같아야 한다
 const TZ = 'Asia/Seoul', MAX_FAILS = 5, LOCK_SEC = 600, TEACHER_HOURS = 12, KEEP_DAYS = 30;
 const CLASS_HEAD = ['반', '이름', '학년', '반 코드', '(쓰지 않음)', '교사 비밀번호(변환)', '하루 문제 수', '고른 계산'];
 const DAY_HEAD = ['id', '날짜', '번호', '첫 문제', '한 번에 맞힘', '문제 수', '고쳐서 맞힘', '오답', '(쓰지 않음)', '(쓰지 않음)', '걸린 시간(초)', '완료', '문제별 기록', '로그인(초)', '가장 느린 저장(초)', '계산별 기록'];
@@ -12,8 +13,8 @@ const NOTE_HEAD = ['id', '날짜', '번호', '계산', '문제', '입력한 답'
 const STUDENT_HEAD = ['번호', '이름', '비밀번호(변환)', '사용', '(쓰지 않음)', '학생별 설정'];
 // js/stages.js와 같은 순서. [id, 학년, 지금 쓸 수 있는지]
 const STAGES = [['r1', 2, 1], ['r2', 2, 1], ['s1', 3, 1], ['s2', 3, 1], ['s3', 3, 1], ['s4', 3, 1], ['s5', 3, 1], ['s6', 3, 1], ['s7', 3, 1], ['s8', 3, 1],
-  ['s9', 4, 1], ['s10', 4, 1], ['s11', 4, 1], ['s12', 4, 0], ['s13', 4, 0], ['s14', 4, 0], ['s15', 4, 0], ['s16', 5, 1], ['s17', 5, 1], ['s18', 5, 1],
-  ['s19', 5, 0], ['s20', 5, 0], ['s21', 5, 0], ['s22', 5, 0], ['s23', 6, 0], ['s24', 6, 0], ['s25', 6, 0], ['s26', 6, 0], ['s27', 6, 0], ['s28', 6, 0]];
+  ['s9', 4, 1], ['s10', 4, 1], ['s11', 4, 1], ['s12', 4, 1], ['s13', 4, 1], ['s14', 4, 1], ['s15', 4, 1], ['s16', 5, 1], ['s17', 5, 1], ['s18', 5, 1],
+  ['s19', 5, 1], ['s20', 5, 1], ['s21', 5, 1], ['s22', 5, 1], ['s23', 6, 1], ['s24', 6, 1], ['s25', 6, 1], ['s26', 6, 1], ['s27', 6, 1], ['s28', 6, 1]];
 const at_ = function (id) { return STAGES.findIndex(function (s) { return s[0] === id; }); };
 const ready_ = function (id) { const i = at_(id); return i >= 0 && !!STAGES[i][2]; };
 
@@ -92,7 +93,7 @@ function handle_(q) {
   const c = teacherClass_(q.teacher);
   if (!c) return no_('unauthorized');
   switch (q.action) {
-    case 'getClass': return { ok: true, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), speed: speed_(c), stats: stats_(c) };
+    case 'getClass': return { ok: true, version: VERSION, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), speed: speed_(c), stats: stats_(c) };
     case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)) };
     case 'setPassword': {
       const bad = guard_('t|' + c.id, c.pw === hash_('t|' + c.id + '|' + String(q.old || '')));

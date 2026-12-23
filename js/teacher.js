@@ -1,6 +1,7 @@
+import { CONFIG } from './config.js';
 import { api, say, isDemo } from './api.js';
 import { STAGES, byId, recommended, openIds, today } from './stages.js';
-import { $, $$, esc, app, mem, toast, rod, gate } from './ui.js';
+import { $, $$, esc, math, app, mem, toast, rod, gate } from './ui.js';
 import { calendar, notebook } from './records.js';
 import { parseRoster, slips } from './roster.js';
 import { MISTAKES } from './calc.js';
@@ -23,7 +24,7 @@ export async function teacher() {
 }
 async function load() {
   const r = await call('getClass');
-  Object.assign(T, { cls: r.cls, kids: r.students, draft: clone(r.cls.stages), count: countOf(r.cls.count), past: [], done: r.done || [], speed: r.speed, stats: r.stats || null });
+  Object.assign(T, { cls: r.cls, kids: r.students, draft: clone(r.cls.stages), count: countOf(r.cls.count), past: [], done: r.done || [], speed: r.speed, stats: r.stats || null, old: r.version !== CONFIG.SERVER_VERSION });
   draw();
 }
 
@@ -51,12 +52,12 @@ const same = (id) => { const a = T.cls.stages[id], b = T.draft[id]; return !!a?.
 const changed = () => STAGES.filter((s) => !same(s.id)).length + (T.count !== countOf(T.cls.count) ? 1 : 0);
 const adviceOf = (k) => advise(T.stats?.[k.no], openIds(T.cls.stages, k.over), k.over);
 
-const OLD = '<div class="note"><span><b>우리 반 시트의 서버 코드가 예전 것이에요.</b> 새 코드로 바꿔 배포해야 하루 문제 수와 약한 부분 추천이 작동해요.</span></div>';
+const OLD = '<div class="note"><span><b>우리 반 시트의 서버 코드가 예전 것이에요.</b> 새 코드로 바꿔 배포해야 분수와 소수, 하루 문제 수, 약한 부분 추천이 모두 작동해요.</span></div>';
 function draw() {
   const y = scrollY;
   app().innerHTML = `<div class="bar"><strong>매일 연산 <span class="soft">${esc(T.cls.name)}</span></strong>
     <div class="tabs" role="tablist"><button role="tab" data-tab="pick" aria-selected="${T.tab === 'pick'}">문제 고르기</button><button role="tab" data-tab="kids" aria-selected="${T.tab === 'kids'}">학생</button></div>
-    <button class="link" id="out">로그아웃</button></div><main class="work">${T.stats ? '' : OLD}${T.tab === 'pick' ? pickView() : kidsView()}</main>`;
+    <button class="link" id="out">로그아웃</button></div><main class="work">${T.old ? OLD : ''}${T.tab === 'pick' ? pickView() : kidsView()}</main>`;
   $$('[data-tab]').forEach((b) => { b.onclick = () => { T.tab = b.dataset.tab; draw(); scrollTo(0, 0); }; });
   $('#out').onclick = () => { if (changed()) { toast('저장하지 않은 것이 있어요. 저장하거나 되돌린 뒤 로그아웃해요.'); return; } mem.set('teacher', null); T.token = null; login(); };
   (T.tab === 'pick' ? bindPick : bindKids)();
@@ -70,7 +71,7 @@ function pickView() {
   const row = (s) => {
     const d = T.draft[s.id], on = !!d?.on;
     return `<div class="st ${on ? 'on' : 'off'}">${rod(s)}<div><b>${esc(s.name)}</b><span class="soft small">${s.grade === 2 ? '2학년 과정' : `교과서 ${s.unit}`}</span></div>
-      <span class="ex">${esc(s.ex)}</span>
+      <span class="ex">${math(s.ex)}</span>
       <span class="when">${on ? `<input class="date" type="date" id="from-${s.id}" data-from="${s.id}" value="${esc(d.from)}" aria-label="${esc(s.name)} 내기 시작할 날, 비우면 바로 나옴"><span class="dw">${d.from > t ? '이날부터 나와요' : '나오고 있어요'}</span>` : ''}</span>
       <button class="sw" role="switch" id="sw-${s.id}" data-sw="${s.id}" aria-checked="${on}" aria-label="${esc(s.name)} 내기"></button></div>`;
   };
@@ -78,7 +79,7 @@ function pickView() {
     <div class="row"><button class="btn" id="rec">추천대로 켜기</button><button class="btn" id="none">모두 끄기</button></div></div>
   <div class="note"><div><b>하루 문제 수</b><p class="soft small">${open ? `고른 계산 ${open}가지 가운데 하루에 ${T.count}문제가 나와요.` : '지금 나오는 계산이 없어요. 아래에서 하나 이상 켜 주세요.'}</p></div>
     <div class="step"><button id="less" aria-label="한 문제 줄이기" ${T.count <= COUNT.min ? 'disabled' : ''}>−</button><input id="count" type="number" inputmode="numeric" min="${COUNT.min}" max="${COUNT.max}" value="${T.count}" aria-label="하루 문제 수"><button id="plus" aria-label="한 문제 늘리기" ${T.count >= COUNT.max ? 'disabled' : ''}>+</button></div></div>
-  ${GRADES.map(([g, name]) => { const list = STAGES.filter((s) => s.grade === g && s.ready), all = list.every((s) => T.draft[s.id]?.on); if (!list.length) return '';
+  ${GRADES.map(([g, name]) => { const list = STAGES.filter((s) => s.grade === g), all = list.every((s) => T.draft[s.id]?.on);
     return `<section class="grade"><header><h2>${name}</h2><button class="link" data-grade="${g}" data-on="${!all}">${all ? '모두 끄기' : '모두 켜기'}</button></header>${list.map(row).join('')}</section>`; }).join('')}
   ${n ? `<div class="save"><span>바꾼 것 ${n}개</span><button class="btn" id="undo">되돌리기</button><button class="btn main" id="save">저장</button></div>` : ''}`;
 }
