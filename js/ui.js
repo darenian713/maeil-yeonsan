@@ -14,6 +14,6 @@ export const rod = (s, cls = '') => `<span class="rod ${s.label.length > 1 ? 's'
 const ART = ['num', 'add', 'div', 'mul', 'dec', 'fra', 'num', 'add', 'div', 'mul'];
 // 학교 이름과 GRIP 글자 (G 하늘, R과 I 보라, P 초록)
 const GRIP = [['G', 15, '#38b6ff', '#1c5fd8'], ['R', 43, '#c96be3', '#6b22ff'], ['I', 63, '#c96be3', '#6b22ff'], ['P', 82, '#00c063', '#0b6b35']];
-export const school = `<span class="school" role="img" aria-label="금곡초등학교 GRIP"><span>금곡초등학교</span><svg viewBox="0 0 97 34" aria-hidden="true">${GRIP.map(([t, x, fill, line]) => `<text x="${x}" y="28" text-anchor="middle" font-size="32" font-weight="900" fill="${fill}" stroke="${line}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${t}</text>`).join('')}</svg></span>`;
-export const gate = (inner, sub) => `<div class="gate"><section class="art"><header>${school}<h1>매일 연산</h1><p>${sub}</p></header>
-  <div class="stair" aria-hidden="true">${ART.map((c, i) => `<i style="--n:${i + 1};--c:var(--${c})"></i>`).join('')}</div></section><main class="pane">${inner}</main></div>`;
+const school = `<span class="school" role="img" aria-label="금곡초등학교 GRIP"><span>금곡초등학교</span><svg viewBox="0 0 97 34" aria-hidden="true">${GRIP.map(([t, x, fill, line]) => `<text x="${x}" y="28" text-anchor="middle" font-size="32" font-weight="900" fill="${fill}" stroke="${line}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${t}</text>`).join('')}</svg></span>`;
+export const gate = (inner, sub) => `<div class="gate"><section class="art"><header><h1>매일 연산</h1><p>${sub}</p></header>
+  <div class="stair" aria-hidden="true">${ART.map((c, i) => `<i style="--n:${i + 1};--c:var(--${c})"></i>`).join('')}</div></section><main class="pane">${inner}${school}</main></div>`;

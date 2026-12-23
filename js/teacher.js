@@ -1,7 +1,7 @@
 import { CONFIG } from './config.js';
 import { api, say, isDemo } from './api.js';
 import { STAGES, byId, recommended, openIds, today } from './stages.js';
-import { $, $$, esc, math, app, mem, toast, rod, gate, school } from './ui.js';
+import { $, $$, esc, math, app, mem, toast, rod, gate } from './ui.js';
 import { calendar, notebook } from './records.js';
 import { parseRoster, slips } from './roster.js';
 import { MISTAKES } from './calc.js';
@@ -55,7 +55,7 @@ const adviceOf = (k) => advise(T.stats?.[k.no], openIds(T.cls.stages, k.over), k
 const OLD = '<div class="note"><span><b>우리 반 시트의 서버 코드가 예전 것이에요.</b> 새 코드로 바꿔 배포해야 더 풀기까지 모두 작동해요.</span></div>';
 function draw() {
   const y = scrollY;
-  app().innerHTML = `<div class="bar"><strong>매일 연산 <span class="soft">${esc(T.cls.name)}</span> ${school}</strong>
+  app().innerHTML = `<div class="bar"><strong>매일 연산 <span class="soft">${esc(T.cls.name)}</span></strong>
     <div class="tabs" role="tablist"><button role="tab" data-tab="pick" aria-selected="${T.tab === 'pick'}">문제 고르기</button><button role="tab" data-tab="kids" aria-selected="${T.tab === 'kids'}">학생</button></div>
     <button class="link" id="out">로그아웃</button></div><main class="work">${T.old ? OLD : ''}${T.tab === 'pick' ? pickView() : kidsView()}</main>`;
   $$('[data-tab]').forEach((b) => { b.onclick = () => { T.tab = b.dataset.tab; draw(); scrollTo(0, 0); }; });
