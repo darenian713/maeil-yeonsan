@@ -7,7 +7,7 @@ import { parseRoster, slips } from './roster.js';
 import { MISTAKES } from './calc.js';
 import { advise, recent, countOf, COUNT } from './practice.js';
 
-const T = { token: null, cls: null, kids: [], draft: null, count: COUNT.base, tab: 'pick', past: [], stats: null, all: false };
+const T = { token: null, cls: null, kids: [], draft: null, count: COUNT.base, tab: 'pick', past: [], stats: null, all: false, grade: 0 };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const call = async (a, p) => {
   try { return await api(a, { teacher: T.token, ...p }); } catch (e) {
@@ -65,9 +65,11 @@ function draw() {
 }
 
 // ---------- 문제 고르기 ----------
-const GRADES = [[2, '앞 학년 복습'], [3, '3학년 과정'], [4, '4학년 과정'], [5, '5학년 과정'], [6, '6학년 과정']];
+const GRADES = [2, 3, 4, 5, 6];
+/** 학년 배지. on(학년)은 그 학년에서 켠 계산 수 */
+const badges = (now, on, word) => `<div class="badges" role="group" aria-label="볼 학년">${GRADES.map((g) => { const n = on(g); return `<button type="button" data-g="${g}" aria-pressed="${g === now}">${g}학년${g === T.cls.grade ? ' <span>우리 학년</span>' : ''}${n ? ` <b>${n}개 ${word}</b>` : ''}</button>`; }).join('')}</div>`;
 function pickView() {
-  const n = changed(), t = today(), open = openIds(T.draft).length;
+  const g = T.grade ||= T.cls.grade, list = STAGES.filter((s) => s.grade === g), all = list.every((s) => T.draft[s.id]?.on), n = changed(), t = today(), open = openIds(T.draft).length;
   const row = (s) => {
     const d = T.draft[s.id], on = !!d?.on;
     return `<div class="st ${on ? 'on' : 'off'}">${rod(s)}<div><b>${esc(s.name)}</b><span class="soft small">${s.grade === 2 ? '2학년 과정' : `교과서 ${s.unit}`}</span></div>
@@ -76,16 +78,17 @@ function pickView() {
       <button class="sw" role="switch" id="sw-${s.id}" data-sw="${s.id}" aria-checked="${on}" aria-label="${esc(s.name)} 내기"></button></div>`;
   };
   return `<div class="head"><div><h1>문제 고르기</h1><p class="soft">켠 계산이 골고루 섞여서, 학생마다 다른 문제로 나와요.</p></div>
-    <div class="row"><button class="btn" id="rec">추천대로 켜기</button><button class="btn" id="none">모두 끄기</button></div></div>
+    <div class="row"><button class="btn" id="rec">추천대로 켜기</button><button class="btn" id="none">모든 학년 끄기</button></div></div>
   <div class="note"><div><b>하루 문제 수</b><p class="soft small">${open ? `고른 계산 ${open}가지 가운데 하루에 ${T.count}문제가 나와요.` : '지금 나오는 계산이 없어요. 아래에서 하나 이상 켜 주세요.'}</p></div>
     <div class="step"><button id="less" aria-label="한 문제 줄이기" ${T.count <= COUNT.min ? 'disabled' : ''}>−</button><input id="count" type="number" inputmode="numeric" min="${COUNT.min}" max="${COUNT.max}" value="${T.count}" aria-label="하루 문제 수"><button id="plus" aria-label="한 문제 늘리기" ${T.count >= COUNT.max ? 'disabled' : ''}>+</button></div></div>
-  ${GRADES.map(([g, name]) => { const list = STAGES.filter((s) => s.grade === g), all = list.every((s) => T.draft[s.id]?.on);
-    return `<section class="grade"><header><h2>${name}</h2><button class="link" data-grade="${g}" data-on="${!all}">${all ? '모두 끄기' : '모두 켜기'}</button></header>${list.map(row).join('')}</section>`; }).join('')}
+  <div>${badges(g, (x) => STAGES.filter((s) => s.grade === x && T.draft[s.id]?.on).length, '켜짐')}
+    <section class="grade"><header><h2>${g}학년 과정</h2><button class="link" data-grade="${g}" data-on="${!all}">${all ? '모두 끄기' : '모두 켜기'}</button></header>${list.map(row).join('')}</section></div>
   ${n ? `<div class="save"><span>바꾼 것 ${n}개</span><button class="btn" id="undo">되돌리기</button><button class="btn main" id="save">저장</button></div>` : ''}`;
 }
 function edit(fn) { T.past.push(clone([T.draft, T.count])); fn(); const id = document.activeElement?.id; draw(); if (id) document.getElementById(id)?.focus({ preventScroll: true }); }
 const set = (id, on) => { if (on && byId[id].ready) T.draft[id] = { on: true, from: T.draft[id]?.from || '' }; else delete T.draft[id]; };
 function bindPick() {
+  $$('.badges [data-g]').forEach((b) => { b.onclick = () => { T.grade = Number(b.dataset.g); draw(); $(`.badges [data-g="${T.grade}"]`).focus({ preventScroll: true }); }; });
   $$('[data-sw]').forEach((b) => { b.onclick = () => edit(() => set(b.dataset.sw, b.getAttribute('aria-checked') !== 'true')); });
   $$('[data-from]').forEach((i) => { i.onchange = () => edit(() => { T.draft[i.dataset.from].from = i.value; }); });
   $$('[data-grade]').forEach((b) => { b.onclick = () => edit(() => STAGES.filter((s) => s.grade === Number(b.dataset.grade)).forEach((s) => set(s.id, b.dataset.on === 'true'))); });
@@ -147,13 +150,19 @@ function kid(k) {
   const d = document.createElement('dialog');
   d.innerHTML = `<form method="dialog"><div class="row"><h2>${isNew ? '학생 추가' : `${Number(v.no)}번 ${esc(v.name)}`}</h2>${isNew ? '' : '<button type="button" class="btn main" id="rec-open">기록 보기</button>'}</div>
     <div class="two"><label class="field">번호<input id="kid-no" type="number" min="1" max="99" value="${Number(v.no)}" ${isNew ? '' : 'disabled'}></label><label class="field">이름<input id="kid-name" maxlength="20" value="${esc(v.name)}"></label></div>
-    <div class="field">이 학생만 다르게 내기<div class="ov">${STAGES.filter((s) => s.ready).map((s) => `<div>${rod(s)}<span>${esc(s.name)}</span><select data-ov="${s.id}" id="ov-${s.id}" aria-label="${esc(s.name)}"><option value="">반과 같게</option><option value="more" ${v.over[s.id] === 'more' ? 'selected' : ''}>더 넣기</option><option value="on" ${v.over[s.id] === 'on' ? 'selected' : ''}>넣기</option><option value="off" ${v.over[s.id] === 'off' ? 'selected' : ''}>빼기</option></select></div>`).join('')}</div></div>
+    <div class="field">이 학생만 다르게 내기<div id="ov-g"></div><div class="ov">${STAGES.map((s) => `<div data-grade="${s.grade}">${rod(s)}<span>${esc(s.name)}</span><select data-ov="${s.id}" id="ov-${s.id}" aria-label="${esc(s.name)}"><option value="">반과 같게</option><option value="more" ${v.over[s.id] === 'more' ? 'selected' : ''}>더 넣기</option><option value="on" ${v.over[s.id] === 'on' ? 'selected' : ''}>넣기</option><option value="off" ${v.over[s.id] === 'off' ? 'selected' : ''}>빼기</option></select></div>`).join('')}</div></div>
     ${isNew ? '' : `<div class="row"><div><b>비밀번호</b><p class="soft small" id="pin-out">저장된 비밀번호는 볼 수 없어요. 잊었으면 새로 만들어요.</p></div><button type="button" class="btn" id="pin-new">새로 만들기</button></div>
     <label class="row" style="justify-content:flex-start;min-height:44px"><input type="checkbox" id="kid-on" style="width:22px;height:22px;accent-color:var(--main)" ${v.active ? 'checked' : ''}>이 학생이 앱을 써요</label>`}
     <p class="err" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>닫기</button><button type="button" class="btn main" id="kid-save">저장</button></div></form>`;
   document.body.append(d); d.showModal();
   d.onclose = () => d.remove();
-  $$('[data-ov]', d).forEach((x) => { x.onchange = () => { if (x.value) v.over[x.dataset.ov] = x.value; else delete v.over[x.dataset.ov]; }; });
+  const showGrade = (g) => {
+    $('#ov-g', d).innerHTML = badges(g, (x) => STAGES.filter((s) => s.grade === x && v.over[s.id]).length, '따로');
+    $$('.ov [data-grade]', d).forEach((x) => { x.hidden = Number(x.dataset.grade) !== g; });
+    $$('.badges button', d).forEach((b) => { b.onclick = () => { showGrade(Number(b.dataset.g)); $(`.badges [data-g="${b.dataset.g}"]`, d).focus(); }; });
+  };
+  showGrade(T.cls.grade);
+  $$('[data-ov]', d).forEach((x) => { x.onchange = () => { if (x.value) v.over[x.dataset.ov] = x.value; else delete v.over[x.dataset.ov]; showGrade(byId[x.dataset.ov].grade); }; });
   if ($('#pin-new', d)) $('#pin-new', d).onclick = async (e) => {
     e.target.disabled = true;
     try { const { pin } = await call('resetPin', { no: v.no }); $('#pin-out', d).innerHTML = `새 비밀번호 <span class="pin">${esc(pin)}</span><br>지금만 보여요. 학생에게 알려 주세요.`; } catch { /* 알림은 call이 띄운다 */ }

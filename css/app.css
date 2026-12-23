@@ -127,6 +127,8 @@ dialog.wide{width:min(980px,calc(100vw - 24px))}.rec2{display:grid;grid-template
 .seg{display:inline-flex;background:var(--panel);border-radius:12px;padding:4px}
 .seg button{min-height:44px;padding:0 14px;border-radius:9px;font-weight:700;color:var(--soft)}
 .seg button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px #0003}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}.badges button{min-height:44px;padding:0 16px;border-radius:22px;background:var(--panel);font-weight:700;color:var(--soft)}.badges button:hover{background:var(--line)}
+.badges button[aria-pressed=true]{background:var(--ink);color:var(--bg)}.badges span,.badges b{font-size:13px;font-weight:600;opacity:.85;margin-left:3px}dialog .badges{margin:0}dialog .badges button{padding:0 12px;font-size:15px}.ov [hidden]{display:none}
 .grade{display:grid}
 .grade>header{display:flex;align-items:center;gap:12px;justify-content:space-between;padding-bottom:8px;border-bottom:2px solid var(--ink)}
 .st{display:grid;grid-template-columns:62px minmax(0,1fr) 150px 158px 60px;gap:4px 16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
