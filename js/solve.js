@@ -19,7 +19,7 @@ export function solve(day, cb) {
   const clock = () => { const n = Date.now(); day.ms += Math.min(n - tick, 120000); tick = n; };
   app().innerHTML = `<div class="bar"><button class="link" id="exit">그만하기</button>${segs(day, at)}<b>${at + 1} / ${day.items.length}</b></div>
     <main class="solve"><section class="work2"><div class="tag" style="--c:var(--${s.op})">${esc(s.name)}${ROLE[it.role] ? `, ${ROLE[it.role]}` : ''}</div><div class="stagebox"><div id="bd"></div><canvas id="memo" hidden></canvas></div>
-      <div class="row tools"><div><button class="btn" id="pen" aria-pressed="false">메모 펜</button> <button class="btn" id="wipe" hidden>메모 지우기</button></div>${(m.steps || (m.type === 'grid' && m.cells.some((c) => c.in && !c.fin))) && !it.n ? '<button class="btn" id="quick">답만 넣기</button>' : ''}</div></section>
+      <div class="row tools"><div><button class="btn" id="pen" aria-pressed="false">메모 펜</button> <button class="btn" id="rub" aria-pressed="false" hidden>지우개</button> <button class="btn" id="wipe" hidden>모두 지우기</button></div>${(m.steps || (m.type === 'grid' && m.cells.some((c) => c.in && !c.fin))) && !it.n ? '<button class="btn" id="quick">답만 넣기</button>' : ''}</div></section>
     <aside class="side"><div class="fb" id="fb" role="status"></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}${m.point ? '<button data-k="." aria-label="소수점">.</button><button data-k="0">0</button><button class="word" data-k="del">지우기</button><button class="word go wide" data-k="ok">확인</button>' : '<button class="word" data-k="del">지우기</button><button data-k="0">0</button><button class="word go" data-k="ok">확인</button>'}</div></aside></main>`;
   const say = (html, cls = '') => { $('#fb').className = `fb ${cls}`; $('#fb').innerHTML = html; };
   const draw = () => {
@@ -91,11 +91,14 @@ export function solve(day, cb) {
   const setPen = () => {
     const c = $('#memo');
     c.hidden = !pen && !c.dataset.used; c.style.pointerEvents = pen ? 'auto' : 'none';
-    $('#pen').setAttribute('aria-pressed', pen); $('#pen').textContent = pen ? '메모 펜 끄기' : '메모 펜'; $('#wipe').hidden = !pen;
+    $('#pen').setAttribute('aria-pressed', pen); $('#pen').textContent = pen ? '메모 펜 끄기' : '메모 펜'; $('#wipe').hidden = $('#rub').hidden = !pen;
     if (pen) c.fit();
   };
-  $('#pen').onclick = () => { pen = !pen; mem.set('pen', pen); setPen(); };
-  $('#wipe').onclick = () => { const c = $('#memo'); c.getContext('2d').clearRect(0, 0, c.width, c.height); };
+  // 지우개는 한 번 더 누르거나 다음 문제로 가면 펜으로 돌아온다
+  const rub = (on) => { $('#memo').rub = on; $('#rub').setAttribute('aria-pressed', on); };
+  $('#rub').onclick = () => rub(!$('#memo').rub);
+  $('#pen').onclick = () => { pen = !pen; mem.set('pen', pen); rub(false); setPen(); };
+  $('#wipe').onclick = () => { const c = $('#memo'); c.getContext('2d').clearRect(0, 0, c.width, c.height); rub(false); };
   if (it.n) { say(`<b>이어서 풀어요.</b><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`); } else say(m.type === 'grid' ? '<b>파란 칸부터 숫자를 넣어요.</b><p class="soft">고치고 싶은 칸을 누르면 그 칸으로 옮겨 가요.</p>' : m.type === 'form' ? '<b>파란 칸에 수를 넣어요.</b><p class="soft">한 칸을 채우면 다음을 눌러요. 다른 칸을 눌러 옮겨 갈 수도 있어요.</p>' : '<b>답을 넣고 확인을 눌러요.</b>');
   draw();
   setPen();
@@ -111,7 +114,7 @@ function memo(c) {
   c.onpointermove = (e) => {
     if (!from) return;
     if (!last) { if (Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 7) return; last = pt({ clientX: from[0], clientY: from[1] }); c.dataset.used = 1; }
-    const g = c.getContext('2d'), p = pt(e); g.strokeStyle = getComputedStyle(c).color; g.lineWidth = 3.5 * (devicePixelRatio || 1); g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p;
+    const g = c.getContext('2d'), p = pt(e); g.strokeStyle = getComputedStyle(c).color; g.globalCompositeOperation = c.rub ? 'destination-out' : 'source-over'; g.lineWidth = (c.rub ? 30 : 3.5) * (devicePixelRatio || 1); g.lineCap = 'round'; g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p;
   };
   c.onpointerup = (e) => {
     if (from && !last) { c.style.pointerEvents = 'none'; const under = document.elementFromPoint(e.clientX, e.clientY); c.style.pointerEvents = 'auto'; under?.closest('[data-i]')?.click(); }
