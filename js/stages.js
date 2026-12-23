@@ -1,4 +1,4 @@
-// 30단계: 아이스크림 수학 교과서(2022 개정)의 단원 순서
+// 계산 30가지: 아이스크림 수학 교과서(2022 개정)의 단원 순서
 // [id, 학년, 연산, 이름, 문제 예, 교과서 단원, 지금 쓸 수 있는지]
 const RAW = [
   ['r1', 2, 'add', '두 자리 수 덧셈·뺄셈', '47 + 38', '앞 학년 복습', 1],
@@ -32,33 +32,27 @@ const RAW = [
   ['s27', 6, 'fra', '(분수) ÷ (분수)', '3/4 ÷ 2/5', '6-2 1단원', 0],
   ['s28', 6, 'dec', '(소수) ÷ (소수)', '7.2 ÷ 0.8', '6-2 2단원', 0],
 ];
+const SIGN = { r1: '+ −', s1: '+', s2: '−', s16: '( )', s17: '공약', s18: '공배', mul: '×', div: '÷', fra: '분수', dec: '소수' };
 export const STAGES = RAW.map(([id, grade, op, name, ex, unit, ready], i) => ({
-  id, grade, op, name, ex, unit, ready: !!ready, i, label: id[0] === 'r' ? `준비 ${id.slice(1)}` : id.slice(1),
+  id, grade, op, name, ex, unit, ready: !!ready, i, label: SIGN[id] || SIGN[op],
 }));
 export const byId = Object.fromEntries(STAGES.map((s) => [s.id, s]));
 export const OPS = { add: '덧셈·뺄셈', mul: '곱셈', div: '나눗셈', num: '수와 계산 순서', fra: '분수', dec: '소수' };
-export const stageName = (s) => (s.id[0] === 'r' ? s.label : `${s.label}단계`);
 
 export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-/** 추천: 우리 학년 + 바로 아래 학년 가운데 지금 쓸 수 있는 단계 */
+/** 추천: 우리 학년 + 바로 아래 학년 가운데 지금 쓸 수 있는 계산 */
 export const recommended = (grade) => Object.fromEntries(
   STAGES.filter((s) => s.ready && (s.grade === grade || s.grade === grade - 1)).map((s) => [s.id, { on: true, from: '' }]));
 
-/** 반 설정 + 학생별 설정 → 지금 열려 있는 단계 id (순서대로) */
+/** 반 설정 + 학생별 설정(on 넣기, more 더 넣기, off 빼기) → 지금 나오는 계산 id (교과서 순서) */
 export function openIds(classStages, over = {}, day = today()) {
   return STAGES.filter((s) => {
     if (!s.ready || over[s.id] === 'off') return false;
-    if (over[s.id] === 'on') return true;
+    if (over[s.id] === 'on' || over[s.id] === 'more') return true;
     const c = classStages[s.id];
     return !!(c && c.on && (!c.from || c.from <= day));
   }).map((s) => s.id);
 }
 
-/** 학생이 있는 단계가 닫혔으면 바로 아래의 열린 단계, 없으면 가장 낮은 열린 단계 */
-export function nearest(current, open) {
-  if (!open.length) return null;
-  const at = byId[current]?.i ?? 0;
-  const below = open.filter((id) => byId[id].i <= at);
-  return below.length ? below[below.length - 1] : open[0];
-}
+export const moreIds = (over = {}) => STAGES.filter((s) => s.ready && over[s.id] === 'more').map((s) => s.id);

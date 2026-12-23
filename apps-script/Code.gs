@@ -1,15 +1,15 @@
 /**
  * 매일 연산 서버 (Apps Script)
  * 반마다 구글 시트 하나, 서버 하나. 빈 원본 시트의 사본을 만들면 이 코드도 함께 복사된다.
- * 탭: '반'(반 정보와 연 단계), '학생'(번호, 이름, 변환한 비밀번호, 단계), '하루기록'(하루에 한 줄), '오답노트'
- * 문제는 앱(js/stages.js, js/calc.js)에 모두 들어 있고, 여기에는 담임이 연 단계만 저장한다.
+ * 탭: '반'(반 정보, 하루 문제 수, 고른 계산), '학생'(번호, 이름, 변환한 비밀번호, 학생별 설정), '하루기록'(하루에 한 줄), '오답노트'
+ * 문제는 앱(js/stages.js, js/calc.js)에 모두 들어 있고, 여기에는 담임이 고른 범위만 저장한다.
  * 비밀번호는 그대로 저장하지 않고, 스크립트 속성의 비밀값(SECRET)으로 변환해 저장한다.
  */
 const TZ = 'Asia/Seoul', MAX_FAILS = 5, LOCK_SEC = 600, TEACHER_HOURS = 12, KEEP_DAYS = 30;
-const CLASS_HEAD = ['반', '이름', '학년', '반 코드', '(쓰지 않음)', '교사 비밀번호(변환)', '이동 방식', '열린 단계'];
-const DAY_HEAD = ['id', '날짜', '번호', '단계', '한 번에 맞힘', '문제 수', '고쳐서 맞힘', '오답', '지금 단계 맞힘', '지금 단계 문제', '걸린 시간(초)', '완료', '문제별 기록', '로그인(초)', '가장 느린 저장(초)'];
-const NOTE_HEAD = ['id', '날짜', '번호', '단계', '문제', '입력한 답', '실수', '해결한 날', '복습 횟수', '풀이'];
-const STUDENT_HEAD = ['번호', '이름', '비밀번호(변환)', '사용', '현재 단계', '학생별 단계'];
+const CLASS_HEAD = ['반', '이름', '학년', '반 코드', '(쓰지 않음)', '교사 비밀번호(변환)', '하루 문제 수', '고른 계산'];
+const DAY_HEAD = ['id', '날짜', '번호', '첫 문제', '한 번에 맞힘', '문제 수', '고쳐서 맞힘', '오답', '(쓰지 않음)', '(쓰지 않음)', '걸린 시간(초)', '완료', '문제별 기록', '로그인(초)', '가장 느린 저장(초)', '계산별 기록'];
+const NOTE_HEAD = ['id', '날짜', '번호', '계산', '문제', '입력한 답', '실수', '해결한 날', '복습 횟수', '풀이'];
+const STUDENT_HEAD = ['번호', '이름', '비밀번호(변환)', '사용', '(쓰지 않음)', '학생별 설정'];
 // js/stages.js와 같은 순서. [id, 학년, 지금 쓸 수 있는지]
 const STAGES = [['r1', 2, 1], ['r2', 2, 1], ['s1', 3, 1], ['s2', 3, 1], ['s3', 3, 1], ['s4', 3, 1], ['s5', 3, 1], ['s6', 3, 1], ['s7', 3, 1], ['s8', 3, 1],
   ['s9', 4, 1], ['s10', 4, 1], ['s11', 4, 1], ['s12', 4, 0], ['s13', 4, 0], ['s14', 4, 0], ['s15', 4, 0], ['s16', 5, 1], ['s17', 5, 1], ['s18', 5, 1],
@@ -56,7 +56,7 @@ function makeClass_(id) {
   STAGES.forEach(function (s) { if (s[2] && (s[1] === grade || s[1] === grade - 1)) stages[s[0]] = { on: true, from: '' }; });
   const cs = classSheet_();
   const row = cs.getLastRow() + 1;
-  cs.getRange(row, 1, 1, 8).setNumberFormat('@').setValues([[id, grade + '학년 ' + m[2] + '반', String(grade), code, '', hash_('t|' + id + '|' + pw), 'auto', JSON.stringify(stages)]]);
+  cs.getRange(row, 1, 1, 8).setNumberFormat('@').setValues([[id, grade + '학년 ' + m[2] + '반', String(grade), code, '', hash_('t|' + id + '|' + pw), '10', JSON.stringify(stages)]]);
   return { code: code, pw: pw };
 }
 
@@ -92,7 +92,7 @@ function handle_(q) {
   const c = teacherClass_(q.teacher);
   if (!c) return no_('unauthorized');
   switch (q.action) {
-    case 'getClass': return { ok: true, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), speed: speed_(c) };
+    case 'getClass': return { ok: true, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), speed: speed_(c), stats: stats_(c) };
     case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)) };
     case 'setPassword': {
       const bad = guard_('t|' + c.id, c.pw === hash_('t|' + c.id + '|' + String(q.old || '')));
@@ -128,20 +128,22 @@ function classSheet_() {
 }
 function read_(sh, n) { const last = sh.getLastRow(); return last < 2 ? [] : sh.getRange(2, 1, last - 1, n).getValues(); }
 function parse_(t) { try { return JSON.parse(t) || {}; } catch (e) { return {}; } }
+// 예전 시트에는 이 칸에 'auto'가 들어 있어 기본값 10으로 읽는다
+function count_(v) { const n = Math.round(Number(v)); return n ? Math.min(30, Math.max(3, n)) : 10; }
 function classes_() {
   return read_(classSheet_(), 8).map(function (r, i) {
-    return { row: i + 2, id: String(r[0]), name: String(r[1]), grade: Number(r[2]), code: String(r[3]), pw: String(r[5]), move: String(r[6]), stages: parse_(r[7]) };
+    return { row: i + 2, id: String(r[0]), name: String(r[1]), grade: Number(r[2]), code: String(r[3]), pw: String(r[5]), count: count_(r[6]), stages: parse_(r[7]) };
   }).filter(function (c) { return c.id; });
 }
 function findClass_(id) { return classes_().filter(function (c) { return c.id === String(id); })[0] || null; }
-function clsView_(c) { return { id: c.id, name: c.name, grade: c.grade, code: c.code, move: c.move, stages: c.stages }; }
+function clsView_(c) { return { id: c.id, name: c.name, grade: c.grade, code: c.code, count: c.count, stages: c.stages }; }
 function studentSheet_() { return tab_('학생', STUDENT_HEAD); }
 function students_(c) {
   return read_(studentSheet_(), 6).map(function (r, i) {
-    return { row: i + 2, no: Number(r[0]), name: String(r[1]), pin: String(r[2]), active: String(r[3]) !== 'N', current: String(r[4]), over: parse_(r[5]) };
+    return { row: i + 2, no: Number(r[0]), name: String(r[1]), pin: String(r[2]), active: String(r[3]) !== 'N', over: parse_(r[5]) };
   }).filter(function (s) { return s.no; }).sort(function (a, b) { return a.no - b.no; });
 }
-function view_(s) { return { no: s.no, name: s.name, active: s.active, current: s.current, over: s.over }; }
+function view_(s) { return { no: s.no, name: s.name, active: s.active, over: s.over }; }
 
 // ---------- 비밀값과 토큰 ----------
 function secret_() {
@@ -200,24 +202,19 @@ function teacherClass_(token) {
   return c && sig_('t', c.id, p[1], p[2], c.pw) === p[3] ? c : null;
 }
 
-// ---------- 단계 ----------
+// ---------- 낼 계산 ----------
 function open_(c, over) {
   const t = day_();
   return STAGES.filter(function (s) {
     if (!s[2] || over[s[0]] === 'off') return false;
-    if (over[s[0]] === 'on') return true;
+    if (over[s[0]] === 'on' || over[s[0]] === 'more') return true;
     const x = c.stages[s[0]];
     return !!(x && x.on && (!x.from || x.from <= t));
   }).map(function (s) { return s[0]; });
 }
-function nearest_(cur, open) {
-  if (!open.length) return null;
-  const i = Math.max(0, at_(cur)), below = open.filter(function (id) { return at_(id) <= i; });
-  return below.length ? below[below.length - 1] : open[0];
-}
 function me_(c, st) {
   const open = open_(c, st.over), days = days_(c).filter(function (d) { return d.no === st.no; }), now = days.filter(function (d) { return d.date === day_(); })[0];
-  return { no: st.no, name: st.name, className: c.name, open: open, current: nearest_(st.current, open), days: days.filter(function (d) { return d.done; }), notes: notesOf_(c, st.no),
+  return { no: st.no, name: st.name, className: c.name, open: open, more: open.filter(function (id) { return st.over[id] === 'more'; }), count: c.count, days: days.filter(function (d) { return d.done; }), notes: notesOf_(c, st.no),
     day: now ? parse_(tab_('하루기록', DAY_HEAD).getRange(now.row, 13).getValues()[0][0]) : null };
 }
 
@@ -231,10 +228,36 @@ function tab_(name, head) {
 // 문제별 기록(13번째 칸)은 길어서 필요할 때 한 줄만 읽는다
 function days_(c) {
   return read_(tab_('하루기록', DAY_HEAD), 12).map(function (r, i) {
-    return { row: i + 2, date: String(r[1]), no: Number(r[2]), stage: String(r[3]), score: Number(r[4]), total: Number(r[5]), fixed: Number(r[6]), failed: Number(r[7]), nowOk: Number(r[8]), nowN: Number(r[9]), ms: Number(r[10]) * 1000, done: String(r[11]) === 'Y' };
+    return { row: i + 2, date: String(r[1]), no: Number(r[2]), stage: String(r[3]), score: Number(r[4]), total: Number(r[5]), fixed: Number(r[6]), failed: Number(r[7]), ms: Number(r[10]) * 1000, done: String(r[11]) === 'Y' };
   });
 }
 // 오늘 학생 태블릿에서 잰 시간: 로그인 평균, 가장 느린 저장
+// 계산별 기록 {s4: [푼 문제, 한 번에 맞힘, {실수: 문제 수}]}. js/practice.js의 byType과 같은 규칙
+function byType_(items) {
+  const t = {};
+  items.forEach(function (x) {
+    if (!x.st || !x.p || at_(x.p.s) < 0) return;
+    const r = t[x.p.s] || (t[x.p.s] = [0, 0, {}]), seen = {};
+    r[0] += 1; if (x.st === 'ok') r[1] += 1;
+    (Array.isArray(x.m) ? x.m : []).slice(0, 5).forEach(function (k) { if (/^[a-z]{2,8}$/.test(k) && !seen[k]) { seen[k] = 1; r[2][k] = (r[2][k] || 0) + 1; } });
+  });
+  return t;
+}
+/** 학생마다 최근 4주의 계산별 기록 {5: [{date, t}]} */
+function stats_(c) {
+  heads_();
+  const from = day_(Date.now() - 28 * 864e5), rows = days_(c).filter(function (d) { return d.date >= from; }), out = {};
+  if (!rows.length) return out;
+  const a = rows[0].row, v = tab_('하루기록', DAY_HEAD).getRange(a, 16, rows[rows.length - 1].row - a + 1, 1).getValues();
+  rows.forEach(function (d) { const t = v[d.row - a][0]; if (t) (out[d.no] = out[d.no] || []).push({ date: d.date, t: parse_(t) }); });
+  return out;
+}
+/** 예전 시트의 첫 줄 이름을 지금 것으로 한 번 바꾼다 */
+function heads_() {
+  const sh = tab_('하루기록', DAY_HEAD);
+  if (String(sh.getRange(1, 16).getValues()[0][0]) === DAY_HEAD[15]) return;
+  [[sh, DAY_HEAD], [classSheet_(), CLASS_HEAD], [studentSheet_(), STUDENT_HEAD], [tab_('오답노트', NOTE_HEAD), NOTE_HEAD]].forEach(function (x) { x[0].getRange(1, 1, 1, x[1].length).setValues([x[1]]); });
+}
 function speed_(c) {
   const rows = days_(c).filter(function (d) { return d.date === day_(); });
   if (!rows.length) return null;
@@ -259,37 +282,24 @@ function upsert_(sh, row) {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 function saveDay_(c, st, q) {
   const d = q.day || {}, items = d.items, oldest = day_(Date.now() - 14 * 864e5);
-  if (!DATE.test(d.date) || d.date > day_() || d.date < oldest || at_(d.stage) < 0 || !Array.isArray(items) || !items.length || items.length > 20) return no_('bad_input');
+  if (!DATE.test(d.date) || d.date > day_() || d.date < oldest || at_(d.stage) < 0 || !Array.isArray(items) || !items.length || items.length > 30) return no_('bad_input');
   const body = JSON.stringify({ date: d.date, stage: d.stage, items: items, ms: Number(d.ms) || 0 });
   if (body.length > 45000) return no_('bad_input');
   const n = function (f) { return items.filter(f).length; }, is = function (s) { return function (x) { return x.st === s; }; };
-  const now = function (x) { return x.role === 'now'; }, done = items.every(function (x) { return x.st === 'ok' || x.st === 'fixed' || x.st === 'fail'; });
+  const done = items.every(function (x) { return x.st === 'ok' || x.st === 'fixed' || x.st === 'fail'; });
   const had = days_(c).some(function (x) { return x.no === st.no && x.date === d.date && x.done; });
   // 이미 끝낸 날을 덜 푼 기록으로 덮어쓰지 않는다
   if (!had || done) upsert_(tab_('하루기록', DAY_HEAD), [d.date + '-' + st.no, d.date, st.no, d.stage, n(is('ok')), items.length, n(is('fixed')), n(is('fail')),
-    n(function (x) { return now(x) && x.st === 'ok'; }), n(now), Math.round((Number(d.ms) || 0) / 1000), done ? 'Y' : 'N', body, sec_(q.lag && q.lag.login), sec_(q.lag && q.lag.save)]);
-  (Array.isArray(q.notes) ? q.notes : []).slice(0, 20).forEach(function (x) {
+    '', '', Math.round((Number(d.ms) || 0) / 1000), done ? 'Y' : 'N', body, sec_(q.lag && q.lag.login), sec_(q.lag && q.lag.save), JSON.stringify(byType_(items))]);
+  (Array.isArray(q.notes) ? q.notes : []).slice(0, 30).forEach(function (x) {
     if (!/^\d{4}-\d{2}-\d{2}-\d{2}$/.test(x.id) || !DATE.test(x.date) || !x.p || at_(x.p.s) < 0) return;
     const work = JSON.stringify({ p: x.p, v: x.v, m: x.m });
     if (work.length > 5000) return;
     upsert_(tab_('오답노트', NOTE_HEAD), [st.no + '|' + x.id, x.date, st.no, x.p.s, String(x.p.text || x.p.a + ' ' + x.p.op + ' ' + x.p.b).slice(0, 60), String(x.g || '').slice(0, 30), (Array.isArray(x.m) ? x.m : []).join(', ').slice(0, 60),
       DATE.test(x.fixed) ? x.fixed : '', Number(x.rv) || 0, work]);
   });
-  if (done && !had && c.move === 'auto') {
-    const open = open_(c, st.over), cur = nearest_(st.current, open), next = moveStage_(cur, open, daysOf_(c, st.no));
-    if (next && next !== st.current) { studentSheet_().getRange(st.row, 5).setValue(next); st.current = next; }
-  }
   return { ok: true };
 }
-// js/practice.js의 moveStage와 같은 규칙
-function moveStage_(cur, open, days) {
-  const two = days.sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 2), at = open.indexOf(cur);
-  if (two.length < 2 || at < 0 || two.some(function (d) { return d.stage !== cur || !d.nowN; })) return cur;
-  if (two.every(function (d) { return d.nowOk / d.nowN >= 0.8; })) return open[at + 1] || cur;
-  if (two.every(function (d) { return d.nowOk / d.nowN < 0.5; })) return open[at - 1] || cur;
-  return cur;
-}
-
 function saveStages_(c, q) {
   const out = {};
   Object.keys(q.stages || {}).forEach(function (id) {
@@ -297,8 +307,8 @@ function saveStages_(c, q) {
     if (ready_(id) && v && v.on) out[id] = { on: true, from: /^\d{4}-\d{2}-\d{2}$/.test(v.from) ? v.from : '' };
   });
   c.stages = out;
-  c.move = q.move === 'teacher' ? 'teacher' : 'auto';
-  classSheet_().getRange(c.row, 7, 1, 2).setValues([[c.move, JSON.stringify(out)]]);
+  c.count = count_(q.count);
+  classSheet_().getRange(c.row, 7, 1, 2).setValues([[String(c.count), JSON.stringify(out)]]);
   return { ok: true, cls: clsView_(c) };
 }
 const pinHash_ = function (c, no, pin) { return hash_('s|' + c.id + '|' + no + '|' + pin); };
@@ -306,7 +316,7 @@ const name_ = function (v) { return String(v || '').trim().replace(/^[=+\-@]+/, 
 // 명단 한꺼번에 추가. 이미 있는 번호는 건드리지 않고 건너뛴다. 비밀번호는 이 응답에서만 볼 수 있다
 function addStudents_(c, q) {
   const used = {}, pins = [], rows = [], skipped = [];
-  if (!Array.isArray(q.list) || !q.list.length || q.list.length > 60 || at_(q.current) < 0) return no_('bad_input');
+  if (!Array.isArray(q.list) || !q.list.length || q.list.length > 60) return no_('bad_input');
   students_(c).forEach(function (s) { used[s.no] = true; });
   for (let i = 0; i < q.list.length; i++) {
     const x = q.list[i] || {}, no = Number(x.no), name = name_(x.name);
@@ -315,7 +325,7 @@ function addStudents_(c, q) {
     used[no] = true;
     const pin = /^\d{4}$/.test(String(x.pin || '')) ? String(x.pin) : pin_();
     pins.push({ no: no, name: name, pin: pin });
-    rows.push([String(no), name, pinHash_(c, no, pin), 'Y', q.current, '{}']);
+    rows.push([String(no), name, pinHash_(c, no, pin), 'Y', '', '{}']);
   }
   const sh = studentSheet_();
   if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, 6).setNumberFormat('@').setValues(rows);
@@ -333,13 +343,13 @@ function resetPins_(c, q) {
 }
 function saveStudent_(c, q) {
   const no = Number(q.no), name = String(q.name || '').trim().replace(/^[=+\-@]+/, '').slice(0, 20); // 수식으로 읽히는 글자는 뺀다
-  if (!(no >= 1 && no <= 99 && no % 1 === 0) || !name || at_(q.current) < 0) return no_('bad_input');
+  if (!(no >= 1 && no <= 99 && no % 1 === 0) || !name) return no_('bad_input');
   const over = {};
-  Object.keys(q.over || {}).forEach(function (id) { if (ready_(id) && (q.over[id] === 'on' || q.over[id] === 'off')) over[id] = q.over[id]; });
+  Object.keys(q.over || {}).forEach(function (id) { if (ready_(id) && ['on', 'more', 'off'].indexOf(q.over[id]) >= 0) over[id] = q.over[id]; });
   const sh = studentSheet_(), old = students_(c).filter(function (s) { return s.no === no; })[0];
   const pin = old ? null : pin_();
   const row = old ? old.row : sh.getLastRow() + 1;
-  sh.getRange(row, 1, 1, 6).setNumberFormat('@').setValues([[String(no), name, old ? old.pin : hash_('s|' + c.id + '|' + no + '|' + pin), q.active === false ? 'N' : 'Y', q.current, JSON.stringify(over)]]);
+  sh.getRange(row, 1, 1, 6).setNumberFormat('@').setValues([[String(no), name, old ? old.pin : hash_('s|' + c.id + '|' + no + '|' + pin), q.active === false ? 'N' : 'Y', '', JSON.stringify(over)]]);
   const res = { ok: true, students: students_(c).map(view_) };
   if (pin) res.pin = pin;
   return res;

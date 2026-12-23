@@ -1,12 +1,12 @@
 // 문제 풀이와 결과 화면
 import { $, $$, esc, app, mem } from './ui.js';
-import { byId, stageName } from './stages.js';
+import { byId } from './stages.js';
 import { buildModel, emptyVals, nextCell, check, solved, given, textOf, MISTAKES } from './calc.js';
 import { summary, MAX_TRIES } from './practice.js';
 import { boardHtml, openWork } from './board.js';
 import { stamp } from './records.js';
 
-const ROLE = { mix: '앞에서 배운 문제', review: '오답 복습' };
+const ROLE = { focus: '한 번 더 연습', review: '오답 복습' };
 const segs = (day, at) => `<div class="segs" role="img" aria-label="${day.items.length}문제 가운데 ${day.items.filter((x) => x.st).length}문제 풀었음">${day.items.map((x, i) => `<i class="${x.st} ${i === at ? 'at' : ''}"></i>`).join('')}</div>`;
 
 /** cb.change(day): 바뀔 때마다, cb.judged(item, i): 한 문제가 끝날 때, cb.done(), cb.exit() */
@@ -18,7 +18,7 @@ export function solve(day, cb) {
   let sel = m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : -1;
   const clock = () => { const n = Date.now(); day.ms += Math.min(n - tick, 120000); tick = n; };
   app().innerHTML = `<div class="bar"><button class="link" id="exit">그만하기</button>${segs(day, at)}<b>${at + 1} / ${day.items.length}</b></div>
-    <main class="solve"><section class="work2"><div class="tag" style="--c:var(--${s.op})">${stageName(s)}${ROLE[it.role] ? `, ${ROLE[it.role]}` : ''}</div><div class="stagebox"><div id="bd"></div><canvas id="memo" hidden></canvas></div>
+    <main class="solve"><section class="work2"><div class="tag" style="--c:var(--${s.op})">${esc(s.name)}${ROLE[it.role] ? `, ${ROLE[it.role]}` : ''}</div><div class="stagebox"><div id="bd"></div><canvas id="memo" hidden></canvas></div>
       <div class="row tools"><div><button class="btn" id="pen" aria-pressed="false">메모 펜</button> <button class="btn" id="wipe" hidden>메모 지우기</button></div>${m.type === 'grid' && m.cells.some((c) => c.in && !c.fin) && !it.n ? '<button class="btn" id="quick">답만 넣기</button>' : ''}</div></section>
     <aside class="side"><div class="fb" id="fb" role="status"></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}<button class="word" data-k="del">지우기</button><button data-k="0">0</button><button class="word go" data-k="ok">확인</button></div></aside></main>`;
   const say = (html, cls = '') => { $('#fb').className = `fb ${cls}`; $('#fb').innerHTML = html; };

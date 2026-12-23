@@ -1,10 +1,12 @@
 import { api, say, isDemo } from './api.js';
-import { STAGES, byId, stageName, recommended, openIds, nearest, today } from './stages.js';
+import { STAGES, byId, recommended, openIds, today } from './stages.js';
 import { $, $$, esc, app, mem, toast, rod, gate } from './ui.js';
 import { calendar, notebook } from './records.js';
 import { parseRoster, slips } from './roster.js';
+import { MISTAKES } from './calc.js';
+import { advise, recent, countOf, COUNT } from './practice.js';
 
-const T = { token: null, cls: null, kids: [], draft: null, move: 'auto', tab: 'stages', past: [] };
+const T = { token: null, cls: null, kids: [], draft: null, count: COUNT.base, tab: 'pick', past: [], stats: null, all: false };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const call = async (a, p) => {
   try { return await api(a, { teacher: T.token, ...p }); } catch (e) {
@@ -21,16 +23,16 @@ export async function teacher() {
 }
 async function load() {
   const r = await call('getClass');
-  Object.assign(T, { cls: r.cls, kids: r.students, draft: clone(r.cls.stages), move: r.cls.move, past: [], done: r.done || [], speed: r.speed });
+  Object.assign(T, { cls: r.cls, kids: r.students, draft: clone(r.cls.stages), count: countOf(r.cls.count), past: [], done: r.done || [], speed: r.speed, stats: r.stats || null });
   draw();
 }
 
 async function login(msg = '') {
-  app().innerHTML = gate(`<form id="f" style="display:grid;gap:16px"><div><h2>선생님 로그인</h2><p class="soft">우리 반 단계와 학생을 관리해요.</p></div>
+  app().innerHTML = gate(`<form id="f" style="display:grid;gap:16px"><div><h2>선생님 로그인</h2><p class="soft">낼 문제와 학생을 관리해요.</p></div>
     <label class="field">반<select id="class-pick"></select></label><label class="field">비밀번호<input id="teacher-password" type="password" autocomplete="current-password"></label>
     <label class="check"><input type="checkbox" id="keep" ${mem.get('keep') ? 'checked' : ''}><span>이 컴퓨터에서 30일 동안 로그인 유지<small>학생이 쓰는 기기에서는 켜지 마세요.</small></span></label>
     <p class="err" role="alert">${esc(msg)}</p><button class="btn main">로그인</button>
-    ${isDemo ? '<p class="demo">체험용이에요. 비밀번호 <b>yeonsan41</b></p>' : ''}<div><a class="link" href="#">학생 화면</a></div></form>`, '우리 반에 맞는 단계를 골라 열어요');
+    ${isDemo ? '<p class="demo">체험용이에요. 비밀번호 <b>yeonsan41</b></p>' : ''}<div><a class="link" href="#">학생 화면</a></div></form>`, '우리 반에 낼 문제를 골라요');
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     const b = $('#f .main'); b.disabled = true;
@@ -46,72 +48,92 @@ async function login(msg = '') {
 
 // ---------- 공통 틀 ----------
 const same = (id) => { const a = T.cls.stages[id], b = T.draft[id]; return !!a?.on === !!b?.on && (a?.from || '') === (b?.from || ''); };
-const changed = () => STAGES.filter((s) => !same(s.id)).length + (T.move !== T.cls.move ? 1 : 0);
-const whereIs = (k) => nearest(k.current, openIds(T.draft, k.over));
+const changed = () => STAGES.filter((s) => !same(s.id)).length + (T.count !== countOf(T.cls.count) ? 1 : 0);
+const adviceOf = (k) => advise(T.stats?.[k.no], openIds(T.cls.stages, k.over), k.over);
 
+const OLD = '<div class="note"><span><b>우리 반 시트의 서버 코드가 예전 것이에요.</b> 새 코드로 바꿔 배포해야 하루 문제 수와 약한 부분 추천이 작동해요.</span></div>';
 function draw() {
   const y = scrollY;
   app().innerHTML = `<div class="bar"><strong>매일 연산 <span class="soft">${esc(T.cls.name)}</span></strong>
-    <div class="tabs" role="tablist"><button role="tab" data-tab="stages" aria-selected="${T.tab === 'stages'}">단계 열기</button><button role="tab" data-tab="kids" aria-selected="${T.tab === 'kids'}">학생</button></div>
-    <button class="link" id="out">로그아웃</button></div><main class="work">${T.tab === 'stages' ? stagesView() : kidsView()}</main>`;
+    <div class="tabs" role="tablist"><button role="tab" data-tab="pick" aria-selected="${T.tab === 'pick'}">문제 고르기</button><button role="tab" data-tab="kids" aria-selected="${T.tab === 'kids'}">학생</button></div>
+    <button class="link" id="out">로그아웃</button></div><main class="work">${T.stats ? '' : OLD}${T.tab === 'pick' ? pickView() : kidsView()}</main>`;
   $$('[data-tab]').forEach((b) => { b.onclick = () => { T.tab = b.dataset.tab; draw(); scrollTo(0, 0); }; });
-  $('#out').onclick = () => { if (changed()) { toast('저장하지 않은 단계가 있어요. 저장하거나 되돌린 뒤 로그아웃해요.'); return; } mem.set('teacher', null); T.token = null; login(); };
-  (T.tab === 'stages' ? bindStages : bindKids)();
+  $('#out').onclick = () => { if (changed()) { toast('저장하지 않은 것이 있어요. 저장하거나 되돌린 뒤 로그아웃해요.'); return; } mem.set('teacher', null); T.token = null; login(); };
+  (T.tab === 'pick' ? bindPick : bindKids)();
   scrollTo(0, y);
 }
 
-// ---------- 단계 열기 ----------
-const GRADES = [[2, '준비 단계'], [3, '3학년 과정'], [4, '4학년 과정'], [5, '5학년 과정'], [6, '6학년 과정']];
-function stagesView() {
-  const at = {};
-  T.kids.filter((k) => k.active).forEach((k) => { const id = whereIs(k); if (id) at[id] = (at[id] || 0) + 1; });
-  const open = openIds(T.draft), top = open[open.length - 1], next = top && STAGES[byId[top].i + 1];
-  const n = changed(), t = today();
+// ---------- 문제 고르기 ----------
+const GRADES = [[2, '앞 학년 복습'], [3, '3학년 과정'], [4, '4학년 과정'], [5, '5학년 과정'], [6, '6학년 과정']];
+function pickView() {
+  const n = changed(), t = today(), open = openIds(T.draft).length;
   const row = (s) => {
     const d = T.draft[s.id], on = !!d?.on;
-    return `<div class="st ${on ? 'on' : 'off'}">${rod(s)}<div><b>${esc(s.name)}</b><span class="soft small">${s.grade === 2 ? s.unit : `교과서 ${s.unit}`}</span></div>
-      <span class="ex">${esc(s.ex)}</span><span class="dw">${at[s.id] ? `학생 ${at[s.id]}명` : ''}</span>
-      <span class="when">${on ? `<input class="date" type="date" id="from-${s.id}" data-from="${s.id}" value="${esc(d.from)}" aria-label="${stageName(s)} 여는 날, 비우면 바로 열림">${`<span class="dw">${d.from > t ? '이날 열려요' : '열려 있어요'}</span>`}` : s.ready ? '' : '<span class="dw">2학기에 준비돼요</span>'}</span>
-      <button class="sw" role="switch" id="sw-${s.id}" data-sw="${s.id}" aria-checked="${on}" aria-label="${stageName(s)} 열기" ${s.ready ? '' : 'disabled'}></button></div>`;
+    return `<div class="st ${on ? 'on' : 'off'}">${rod(s)}<div><b>${esc(s.name)}</b><span class="soft small">${s.grade === 2 ? '2학년 과정' : `교과서 ${s.unit}`}</span></div>
+      <span class="ex">${esc(s.ex)}</span>
+      <span class="when">${on ? `<input class="date" type="date" id="from-${s.id}" data-from="${s.id}" value="${esc(d.from)}" aria-label="${esc(s.name)} 내기 시작할 날, 비우면 바로 나옴"><span class="dw">${d.from > t ? '이날부터 나와요' : '나오고 있어요'}</span>` : ''}</span>
+      <button class="sw" role="switch" id="sw-${s.id}" data-sw="${s.id}" aria-checked="${on}" aria-label="${esc(s.name)} 내기"></button></div>`;
   };
-  return `<div class="head"><div><h1>단계 열기</h1><p class="soft">켠 단계 안에서만 문제가 나와요. 날짜를 넣으면 그날부터 열려요.</p></div>
-    <div class="row"><button class="btn" id="rec">추천대로 열기</button><button class="btn" id="none">모두 닫기</button></div></div>
-  <div class="row"><div><b>단계 올리고 내리기</b><p class="soft small">${T.move === 'auto' ? '이틀 연속 결과를 보고 앱이 옮겨요.' : '선생님이 학생 화면에서 직접 옮겨요.'}</p></div>
-    <div class="seg"><button data-move="auto" aria-pressed="${T.move === 'auto'}">앱이 자동으로</button><button data-move="teacher" aria-pressed="${T.move === 'teacher'}">선생님이 직접</button></div></div>
-  ${top && at[top] && next?.ready ? `<div class="note"><span><b>학생 ${at[top]}명</b>이 열린 단계의 끝(${stageName(byId[top])})에 있어요.</span><button class="btn" id="next" data-id="${next.id}">${stageName(next)} 열기</button></div>` : ''}
-  ${GRADES.map(([g, name]) => { const list = STAGES.filter((s) => s.grade === g), can = list.some((s) => s.ready), all = list.filter((s) => s.ready).every((s) => T.draft[s.id]?.on);
-    return `<section class="grade"><header><h2>${name}</h2>${can ? `<button class="link" data-grade="${g}" data-on="${!all}">${all ? '모두 닫기' : '모두 열기'}</button>` : '<span class="soft small">2학기에 준비돼요</span>'}</header>${list.map(row).join('')}</section>`; }).join('')}
+  return `<div class="head"><div><h1>문제 고르기</h1><p class="soft">켠 계산이 골고루 섞여서, 학생마다 다른 문제로 나와요.</p></div>
+    <div class="row"><button class="btn" id="rec">추천대로 켜기</button><button class="btn" id="none">모두 끄기</button></div></div>
+  <div class="note"><div><b>하루 문제 수</b><p class="soft small">${open ? `고른 계산 ${open}가지 가운데 하루에 ${T.count}문제가 나와요.` : '지금 나오는 계산이 없어요. 아래에서 하나 이상 켜 주세요.'}</p></div>
+    <div class="step"><button id="less" aria-label="한 문제 줄이기" ${T.count <= COUNT.min ? 'disabled' : ''}>−</button><input id="count" type="number" inputmode="numeric" min="${COUNT.min}" max="${COUNT.max}" value="${T.count}" aria-label="하루 문제 수"><button id="plus" aria-label="한 문제 늘리기" ${T.count >= COUNT.max ? 'disabled' : ''}>+</button></div></div>
+  ${GRADES.map(([g, name]) => { const list = STAGES.filter((s) => s.grade === g && s.ready), all = list.every((s) => T.draft[s.id]?.on); if (!list.length) return '';
+    return `<section class="grade"><header><h2>${name}</h2><button class="link" data-grade="${g}" data-on="${!all}">${all ? '모두 끄기' : '모두 켜기'}</button></header>${list.map(row).join('')}</section>`; }).join('')}
   ${n ? `<div class="save"><span>바꾼 것 ${n}개</span><button class="btn" id="undo">되돌리기</button><button class="btn main" id="save">저장</button></div>` : ''}`;
 }
-function edit(fn) { T.past.push(clone([T.draft, T.move])); fn(); const id = document.activeElement?.id; draw(); if (id) document.getElementById(id)?.focus({ preventScroll: true }); }
+function edit(fn) { T.past.push(clone([T.draft, T.count])); fn(); const id = document.activeElement?.id; draw(); if (id) document.getElementById(id)?.focus({ preventScroll: true }); }
 const set = (id, on) => { if (on && byId[id].ready) T.draft[id] = { on: true, from: T.draft[id]?.from || '' }; else delete T.draft[id]; };
-function bindStages() {
+function bindPick() {
   $$('[data-sw]').forEach((b) => { b.onclick = () => edit(() => set(b.dataset.sw, b.getAttribute('aria-checked') !== 'true')); });
   $$('[data-from]').forEach((i) => { i.onchange = () => edit(() => { T.draft[i.dataset.from].from = i.value; }); });
   $$('[data-grade]').forEach((b) => { b.onclick = () => edit(() => STAGES.filter((s) => s.grade === Number(b.dataset.grade)).forEach((s) => set(s.id, b.dataset.on === 'true'))); });
-  $$('[data-move]').forEach((b) => { b.onclick = () => { if (T.move !== b.dataset.move) edit(() => { T.move = b.dataset.move; }); }; });
+  $('#less').onclick = () => edit(() => { T.count = countOf(T.count - 1); });
+  $('#plus').onclick = () => edit(() => { T.count = countOf(T.count + 1); });
+  $('#count').onchange = (e) => edit(() => { T.count = e.target.value === '' ? T.count : countOf(Number(e.target.value) || COUNT.min); });
   $('#rec').onclick = () => edit(() => { T.draft = recommended(T.cls.grade); });
   $('#none').onclick = () => edit(() => { T.draft = {}; });
-  if ($('#next')) $('#next').onclick = (e) => edit(() => { T.draft[e.target.dataset.id] = { on: true, from: '' }; });
   if (!$('#save')) return;
-  $('#undo').onclick = () => { [T.draft, T.move] = T.past.pop() || clone([T.cls.stages, T.cls.move]); draw(); };
+  $('#undo').onclick = () => { [T.draft, T.count] = T.past.pop() || clone([T.cls.stages, countOf(T.cls.count)]); draw(); };
   $('#save').onclick = async (e) => {
     e.target.disabled = true;
-    try { T.cls = (await call('saveStages', { stages: T.draft, move: T.move })).cls; T.draft = clone(T.cls.stages); T.move = T.cls.move; T.past = []; draw(); toast('저장했어요. 학생이 다음에 들어올 때 바뀌어요.'); } catch { if ($('#save')) $('#save').disabled = false; }
+    try { T.cls = (await call('saveStages', { stages: T.draft, count: T.count })).cls; T.draft = clone(T.cls.stages); T.count = countOf(T.cls.count); T.past = []; draw(); toast('저장했어요. 오늘 문제를 이미 시작한 학생은 내일부터 바뀌어요.'); } catch { if ($('#save')) $('#save').disabled = false; }
   };
 }
 
 // ---------- 학생 ----------
 function kidsView() {
   const live = T.kids.filter((k) => k.active);
-  return `<div class="head"><div><h1>학생 ${live.length}명</h1><p class="soft">이름을 누르면 단계와 비밀번호를 바꿀 수 있어요.${isDemo ? ' 체험용으로 지어낸 명단이에요.' : ''}</p></div><div class="row"><button class="btn" id="slip">비밀번호 쪽지</button><button class="btn" id="add">한 명 추가</button><button class="btn main" id="bulk">명단 붙여 넣기</button></div></div>
+  return `<div class="head"><div><h1>학생 ${live.length}명</h1><p class="soft">이름을 누르면 기록을 보고 낼 문제를 바꿀 수 있어요.${isDemo ? ' 체험용으로 지어낸 명단이에요.' : ''}</p></div><div class="row"><button class="btn" id="slip">비밀번호 쪽지</button><button class="btn" id="add">한 명 추가</button><button class="btn main" id="bulk">명단 붙여 넣기</button></div></div>
   <p><b>오늘 다 푼 학생 ${live.filter((k) => T.done.includes(k.no)).length}명</b>${T.speed?.login ? ` <span class="soft small">로그인 평균 ${T.speed.login.toFixed(1)}초${T.speed.save ? `, 가장 느린 저장 ${T.speed.save.toFixed(1)}초` : ''}</span>` : ''}</p>
+  ${lookView(live)}
   <div class="note"><span>학생이 처음 들어올 때 넣는 반 코드</span><span class="code">${esc(T.cls.code)}</span></div>
   <div class="note"><span>교사 비밀번호</span><button class="btn" id="pw">바꾸기</button></div>
-  <div class="kids">${T.kids.map((k) => { const s = byId[whereIs(k)], o = Object.keys(k.over || {}).length;
-    return `<button data-no="${Number(k.no)}"><em>${Number(k.no)}</em><span>${esc(k.name)}<small>${!k.active ? '사용 안 함' : T.done.includes(k.no) ? '오늘 다 풀었어요' : o ? `따로 정한 단계 ${o}개` : ''}</small></span>${s ? rod(s) : '<span class="soft small">없음</span>'}</button>`; }).join('')}</div>`;
+  <div class="kids">${T.kids.map((k) => { const w = k.active && adviceOf(k).weak[0], s = w && byId[w.s], o = Object.keys(k.over || {}).length;
+    return `<button data-no="${Number(k.no)}"><em>${Number(k.no)}</em><span>${esc(k.name)}<small>${!k.active ? '사용 안 함' : T.done.includes(k.no) ? '오늘 다 풀었어요' : o ? `따로 정한 계산 ${o}개` : ''}</small></span>${s ? rod(s) : '<span></span>'}</button>`; }).join('')}</div>`;
 }
+/** 틀린 문제가 한 계산에 몰린 학생과, 더 넣은 뒤 잘하게 된 학생 */
+function lookView(live) {
+  if (!T.stats) return '';
+  const list = live.flatMap((k) => { const a = adviceOf(k); return [...a.weak.slice(0, 2).map((x) => ({ k, x })), ...a.good.map((x) => ({ k, x, good: true }))]; }).sort((a, b) => a.x.ok / a.x.n + (a.good || a.x.more ? 1 : 0) - b.x.ok / b.x.n - (b.good || b.x.more ? 1 : 0));
+  const count = {}; list.filter((r) => !r.good).forEach((r) => { count[r.x.s] = (count[r.x.s] || 0) + 1; });
+  const many = Object.entries(count).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1])[0], show = T.all ? list : list.slice(0, 5);
+  return `<section class="look"><h2>살펴볼 학생</h2>${list.length ? '' : '<p class="soft" style="padding-top:12px">아직 없어요. 학생이 같은 계산을 서너 문제 넘게 풀면, 틀린 문제가 몰린 곳을 찾아 여기에 알려 줘요.</p>'}
+    ${many ? `<p style="padding-top:12px"><b>${esc(byId[many[0]].name)}</b>에서 ${many[1]}명이 함께 어려워해요. 반 전체가 다시 짚어 보면 좋아요.</p>` : ''}
+    ${show.map(({ k, x, good }) => { const s = byId[x.s], who = `${Number(k.no)}번 ${esc(k.name)}`, got = x.ok ? `최근 ${x.n}문제 가운데 ${x.ok}문제를 한 번에 맞혔어요.` : `최근 ${x.n}문제를 한 번에 맞히지 못했어요.`;
+    return `<article>${rod(s)}<div><b>${who}, ${esc(s.name)}</b><p>${good ? `이제 잘해요. ${got} 그만 더 넣어도 괜찮아요.` : `이 친구는 이 부분이 약해요. ${got}${x.slip ? ` ${MISTAKES[x.slip][0]} 실수가 많아요.` : ''} ${x.more ? '문제를 더 넣고 있어요.' : '이 문제를 더 넣는 것을 추천해요.'}`}</p></div>${!good && x.more ? '<span></span>' : `<button class="btn ${good ? '' : 'main'}" data-more="${Number(k.no)}" data-s="${x.s}" data-to="${good ? '' : 'more'}" aria-label="${who}, ${esc(s.name)} ${good ? '그만 더 넣기' : '더 넣기'}">${good ? '그만 더 넣기' : '더 넣기'}</button>`}</article>`; }).join('')}
+    ${list.length > 5 ? `<button class="link" id="all">${T.all ? '줄여 보기' : `${list.length - 5}개 더 보기`}</button>` : ''}</section>`;
+}
+const store = (k) => call('saveStudent', { no: k.no, name: k.name, active: k.active, current: 's1', over: k.over }); // current는 예전 서버 코드가 찾는 값
 function bindKids() {
+  if ($('#all')) $('#all').onclick = () => { T.all = !T.all; draw(); };
+  $$('[data-more]').forEach((b) => { b.onclick = async () => {
+    const k = clone(T.kids.find((x) => x.no === Number(b.dataset.more))), s = b.dataset.s, to = b.dataset.to;
+    // 반 범위에 없던 계산을 더 넣고 있었다면, 그만 더 넣어도 '넣기'로 남긴다
+    if (to) k.over[s] = to; else if (openIds(T.cls.stages).includes(s)) delete k.over[s]; else k.over[s] = 'on';
+    b.disabled = true;
+    try { T.kids = (await store(k)).students; draw(); toast(to ? `다음 문제부터 ${byId[s].name} 문제를 더 넣어요` : '다시 다른 계산과 똑같이 나와요'); } catch { b.disabled = false; }
+  }; });
   $$('[data-no]').forEach((b) => { b.onclick = () => kid(T.kids.find((k) => k.no === Number(b.dataset.no))); });
   $('#add').onclick = () => kid(null);
   $('#pw').onclick = password;
@@ -119,20 +141,18 @@ function bindKids() {
   $('#slip').onclick = pickSlips;
 }
 function kid(k) {
-  const isNew = !k, open0 = openIds(T.cls.stages);
-  const v = k ? clone(k) : { no: Math.max(0, ...T.kids.map((x) => x.no)) + 1, name: '', active: true, current: open0[0] || 'r1', over: {} };
+  const isNew = !k;
+  const v = k ? clone(k) : { no: Math.max(0, ...T.kids.map((x) => x.no)) + 1, name: '', active: true, over: {} };
   const d = document.createElement('dialog');
-  const opts = () => { const open = openIds(T.cls.stages, v.over), cur = nearest(v.current, open); return open.map((id) => `<option value="${id}" ${id === cur ? 'selected' : ''}>${stageName(byId[id])}, ${esc(byId[id].name)}</option>`).join('') || '<option value="">열린 단계가 없어요</option>'; };
-  d.innerHTML = `<form method="dialog"><div class="row"><h2>${isNew ? '학생 추가' : `${Number(v.no)}번 ${esc(v.name)}`}</h2>${isNew ? '' : '<button type="button" class="btn main" id="rec-open">도장과 오답 노트</button>'}</div>
+  d.innerHTML = `<form method="dialog"><div class="row"><h2>${isNew ? '학생 추가' : `${Number(v.no)}번 ${esc(v.name)}`}</h2>${isNew ? '' : '<button type="button" class="btn main" id="rec-open">기록 보기</button>'}</div>
     <div class="two"><label class="field">번호<input id="kid-no" type="number" min="1" max="99" value="${Number(v.no)}" ${isNew ? '' : 'disabled'}></label><label class="field">이름<input id="kid-name" maxlength="20" value="${esc(v.name)}"></label></div>
-    <label class="field">지금 단계<select id="kid-stage">${opts()}</select></label>
-    <div class="field">이 학생만 다르게 열기<div class="ov">${STAGES.filter((s) => s.ready).map((s) => `<div>${rod(s)}<span>${esc(s.name)}</span><select data-ov="${s.id}" id="ov-${s.id}" aria-label="${stageName(s)}"><option value="">반과 같게</option><option value="on" ${v.over[s.id] === 'on' ? 'selected' : ''}>열기</option><option value="off" ${v.over[s.id] === 'off' ? 'selected' : ''}>닫기</option></select></div>`).join('')}</div></div>
+    <div class="field">이 학생만 다르게 내기<div class="ov">${STAGES.filter((s) => s.ready).map((s) => `<div>${rod(s)}<span>${esc(s.name)}</span><select data-ov="${s.id}" id="ov-${s.id}" aria-label="${esc(s.name)}"><option value="">반과 같게</option><option value="more" ${v.over[s.id] === 'more' ? 'selected' : ''}>더 넣기</option><option value="on" ${v.over[s.id] === 'on' ? 'selected' : ''}>넣기</option><option value="off" ${v.over[s.id] === 'off' ? 'selected' : ''}>빼기</option></select></div>`).join('')}</div></div>
     ${isNew ? '' : `<div class="row"><div><b>비밀번호</b><p class="soft small" id="pin-out">저장된 비밀번호는 볼 수 없어요. 잊었으면 새로 만들어요.</p></div><button type="button" class="btn" id="pin-new">새로 만들기</button></div>
     <label class="row" style="justify-content:flex-start;min-height:44px"><input type="checkbox" id="kid-on" style="width:22px;height:22px;accent-color:var(--main)" ${v.active ? 'checked' : ''}>이 학생이 앱을 써요</label>`}
     <p class="err" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>닫기</button><button type="button" class="btn main" id="kid-save">저장</button></div></form>`;
   document.body.append(d); d.showModal();
   d.onclose = () => d.remove();
-  $$('[data-ov]', d).forEach((x) => { x.onchange = () => { v.current = $('#kid-stage', d).value || v.current; if (x.value) v.over[x.dataset.ov] = x.value; else delete v.over[x.dataset.ov]; $('#kid-stage', d).innerHTML = opts(); }; });
+  $$('[data-ov]', d).forEach((x) => { x.onchange = () => { if (x.value) v.over[x.dataset.ov] = x.value; else delete v.over[x.dataset.ov]; }; });
   if ($('#pin-new', d)) $('#pin-new', d).onclick = async (e) => {
     e.target.disabled = true;
     try { const { pin } = await call('resetPin', { no: v.no }); $('#pin-out', d).innerHTML = `새 비밀번호 <span class="pin">${esc(pin)}</span><br>지금만 보여요. 학생에게 알려 주세요.`; } catch { /* 알림은 call이 띄운다 */ }
@@ -146,7 +166,7 @@ function kid(k) {
     if (!name) { err.textContent = '이름을 넣어 주세요.'; return; }
     e.target.disabled = true;
     try {
-      const r = await call('saveStudent', { no, name, active: $('#kid-on', d)?.checked ?? true, current: $('#kid-stage', d).value || v.current, over: v.over });
+      const r = await store({ no, name, active: $('#kid-on', d)?.checked ?? true, over: v.over });
       T.kids = r.students; draw();
       if (r.pin) d.innerHTML = `<form method="dialog"><h2>${no}번 ${esc(name)} 학생을 추가했어요</h2><p>비밀번호 <span class="pin">${esc(r.pin)}</span></p><p class="soft">지금만 보여요. 학생에게 알려 주세요.</p><button class="btn main">확인</button></form>`;
       else { d.close(); toast('저장했어요'); }
@@ -154,9 +174,14 @@ function kid(k) {
   };
 }
 
+function typesView(k) {
+  const r = recent(T.stats?.[k.no]), weak = new Set(adviceOf(k).weak.map((x) => x.s)), list = STAGES.filter((s) => r[s.id]);
+  if (!list.length) return '';
+  return `<div><h2>계산마다 한 번에 맞힌 비율</h2><div class="bars">${list.map((s) => { const { n, ok } = r[s.id]; return `<div class="${weak.has(s.id) ? 'weak' : ''}"><span>${esc(s.name)}</span><i style="--c:var(--${s.op});--p:${Math.round(100 * ok / n)}%"></i><small>${n}문제 중 ${ok}</small></div>`; }).join('')}</div></div>`;
+}
 function record(k, r) {
   const d = document.createElement('dialog'); d.className = 'wide';
-  d.innerHTML = `<form method="dialog"><div class="row"><h2>${Number(k.no)}번 ${esc(k.name)}</h2><button class="btn">닫기</button></div><div class="rec2"><div id="r-cal"></div><div id="r-nb" class="nb"></div></div></form>`;
+  d.innerHTML = `<form method="dialog"><div class="row"><h2>${Number(k.no)}번 ${esc(k.name)}</h2><button class="btn">닫기</button></div>${typesView(k)}<div class="rec2"><div id="r-cal"></div><div id="r-nb" class="nb"></div></div></form>`;
   document.body.append(d);
   calendar($('#r-cal', d), r.days); notebook($('#r-nb', d), r.notes, { teacher: true });
   $$('.nav, .seg button, .notes button', d).forEach((b) => { b.type = 'button'; });
@@ -187,10 +212,9 @@ function password() {
 }
 
 function bulk() {
-  const open = openIds(T.cls.stages), d = document.createElement('dialog');
+  const d = document.createElement('dialog');
   d.innerHTML = `<form><h2>명단 붙여 넣기</h2><p class="soft">한 줄에 한 명씩, 엑셀이나 한글에서 번호와 이름을 복사해 붙여 넣어요. 이름만 넣으면 1번부터 차례로 번호를 매겨요.</p>
     <label class="field">명단<textarea id="roster" rows="9" placeholder="1 김하늘&#10;2 이도윤&#10;3 박서아"></textarea></label>
-    <label class="field">모두 이 단계에서 시작<select id="roster-stage">${(open.length ? open : ['r1']).map((id) => `<option value="${id}">${stageName(byId[id])}, ${esc(byId[id].name)}</option>`).join('')}</select></label>
     <div id="look" class="small" aria-live="polite"></div><p class="soft small">비밀번호는 저절로 만들어져요. 직접 정하려면 이름 뒤에 숫자 네 자리를 적어요.</p>
     <p class="err" role="alert"></p><div class="row" style="justify-content:flex-end"><button type="button" class="btn" id="bulk-close">닫기</button><button class="btn main" disabled>추가</button></div></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove();
@@ -209,7 +233,7 @@ function bulk() {
     e.preventDefault(); if (go.disabled) return;
     go.disabled = true; go.textContent = '추가하는 중';
     try {
-      const x = await call('addStudents', { list: r.list, current: $('#roster-stage', d).value });
+      const x = await call('addStudents', { list: r.list, current: 's1' });
       T.kids = x.students; d.close(); draw(); slips(T.cls, x.pins, `학생 ${x.pins.length}명을 추가했어요.`);
     } catch { go.disabled = false; go.textContent = `${r.list.length}명 추가`; $('.err', d).textContent = '추가하지 못했어요. 닫고 학생 목록을 새로 고쳐 확인한 뒤 다시 해 보세요.'; }
   };

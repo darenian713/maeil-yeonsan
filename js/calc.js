@@ -35,7 +35,7 @@ export function makeProblem(s, rng) {
     }
     case 's17': { const [x, y] = until(() => { const g = R(2, 9); return [g * R(2, 7), g * R(2, 7)]; }, ([m, n]) => m < n && gcd(m, n) > 1 && n <= 60); return { s, op: 'g', text: `${x}, ${y}의 최대공약수`, ans: String(gcd(x, y)) }; }
     case 's18': { const [x, y] = until(() => [R(3, 15), R(4, 20)], ([m, n]) => m < n && (m * n) / gcd(m, n) <= 90 && n % m !== 0); return { s, op: 'l', text: `${x}, ${y}의 최소공배수`, ans: String((x * y) / gcd(x, y)) }; }
-    default: throw new Error(`문제가 없는 단계: ${s}`);
+    default: throw new Error(`문제가 없는 계산: ${s}`);
   }
 }
 const SIGN = { '-': '−' };

@@ -8,7 +8,7 @@ export const mem = {
 };
 let timer;
 export function toast(text) { const t = $('#toast'); t.textContent = text; t.className = 'on'; clearTimeout(timer); timer = setTimeout(() => { t.className = ''; }, 2400); }
-export const rod = (s, cls = '') => `<span class="rod ${s.id[0] === 'r' ? 's' : ''} ${cls}" style="--c:var(--${s.op})">${s.label}</span>`;
+export const rod = (s, cls = '') => `<span class="rod ${s.label.length > 1 ? 's' : ''} ${cls}" style="--c:var(--${s.op})">${s.label}</span>`;
 const ART = ['num', 'add', 'div', 'mul', 'dec', 'fra', 'num', 'add', 'div', 'mul'];
 export const gate = (inner, sub) => `<div class="gate"><section class="art"><header><h1>매일 연산</h1><p>${sub}</p></header>
   <div class="stair" aria-hidden="true">${ART.map((c, i) => `<i style="--n:${i + 1};--c:var(--${c})"></i>`).join('')}</div></section><main class="pane">${inner}</main></div>`;

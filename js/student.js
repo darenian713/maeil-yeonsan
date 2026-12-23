@@ -1,12 +1,13 @@
 import { api, say, isDemo } from './api.js';
-import { byId, stageName, OPS, today } from './stages.js';
-import { $, $$, esc, app, mem, toast, gate } from './ui.js';
-import { makeDay, summary } from './practice.js';
+import { byId, today } from './stages.js';
+import { $, $$, esc, app, mem, toast, gate, rod } from './ui.js';
+import { makeDay, summary, countOf } from './practice.js';
 import { calendar, notebook } from './records.js';
 import { solve, result } from './solve.js';
+import { textOf } from './calc.js';
 
 const S = { cls: null, no: null, digits: '', busy: false };
-const SUB = '내 단계에서 날마다 조금씩';
+const SUB = '날마다 조금씩, 꾸준히';
 const pad = `<div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}<button class="word" data-k="clear">모두 지우기</button><button data-k="0">0</button><button class="word" data-k="del">지우기</button></div>`;
 
 export async function student() {
@@ -75,10 +76,10 @@ function pin() {
   $('#other').onclick = () => { mem.set('class', null); mem.set('no', null); code(); };
 }
 
-/** 문제 예를 크게: 덧셈·뺄셈·곱셈은 세로셈 모양으로 */
-function sum(s) {
-  const m = /^(\d+) ([+−×]) (\d+)$/.exec(s.ex);
-  return m ? `<div class="sum v" aria-label="${s.ex}"><span><i></i>${m[1]}</span><span><i style="font-style:normal">${m[2]}</i>${m[3]}</span></div>` : `<div class="sum h">${esc(s.ex)}</div>`;
+/** 다음 문제를 크게: 덧셈·뺄셈·곱셈은 세로셈 모양으로 */
+function sum(t) {
+  const m = /^(\d+) ([+−×]) (\d+)$/.exec(t);
+  return m ? `<div class="sum v" aria-label="${esc(t)}"><span><i></i>${m[1]}</span><span><i style="font-style:normal">${m[2]}</i>${m[3]}</span></div>` : `<div class="sum h">${esc(t)}</div>`;
 }
 
 // ---------- 오늘 문제와 저장 ----------
@@ -124,11 +125,11 @@ addEventListener('online', retry);
 // 못 보낸 기록은 1분쯤마다 저절로 다시 보낸다 (태블릿마다 시간이 조금씩 다르게)
 setInterval(retry, 50000 + Math.random() * 20000);
 
+const newDay = () => makeDay({ date: today(), classId: keyOf().split(':')[0], no: ME.no, open: ME.open, more: ME.more, count: ME.count, notes: ME.notes });
 function start() {
-  if (!DAY) DAY = makeDay({ date: today(), classId: keyOf().split(':')[0], no: ME.no, stage: ME.current, open: ME.open, notes: ME.notes });
+  if (!DAY) DAY = newDay();
   keepDay();
   if (summary(DAY).done) { result(DAY, { exit: home }); return; }
-  const before = ME.current;
   solve(DAY, {
     change: keepDay,
     exit: () => { queue(); send(); home(); },
@@ -149,10 +150,8 @@ function start() {
     },
     done: async () => {
       result(DAY, { exit: home, fresh: true });
-      const ok = await send(), a = byId[before], b = byId[ME.current];
-      if (!$('.res')) return;
-      const note = !ok ? '아직 보내지 못했어요. 이 화면을 켜 두면 저절로 다시 보내요.' : b && a && b !== a ? (b.i > a.i ? `내일부터 ${stageName(b)}로 올라가요!` : `내일은 ${stageName(b)}를 다지고 가요.`) : '';
-      if (note) result(DAY, { exit: home, note });
+      const ok = await send();
+      if (!ok && $('.res')) result(DAY, { exit: home, note: '아직 보내지 못했어요. 이 화면을 켜 두면 저절로 다시 보내요.' });
     },
   });
 }
@@ -171,12 +170,12 @@ function notes() {
 }
 function home() {
   document.onkeydown = null;
-  const me = ME, r = DAY && summary(DAY), s = byId[r && !r.done ? DAY.stage : me.current], open = me.open.map((id) => byId[id]);
-  if (!s) { app().innerHTML = `${bar('home', 0)}<p class="loading">아직 열린 단계가 없어요. 선생님이 단계를 열면 여기에 나와요.</p>`; bindBar(); return; }
-  const label = !r ? '오늘 문제 시작' : r.done ? '오늘 결과 보기' : `이어서 풀기 (${answered(DAY)} / ${r.total})`;
-  app().innerHTML = `${bar('home', openNotes())}<main class="home"><section class="hero" style="--c:var(--${s.op})"><h1>${esc(me.name)}, 안녕!</h1><h2>${stageName(s)}, ${esc(s.name)}</h2>${sum(s)}
-    ${r?.done ? '<p class="fin">오늘 문제를 다 풀었어요.</p>' : ''}<button class="btn" id="go">${label}</button></section>
-  <section class="way"><div id="cal"></div><div class="walk"><h2>내가 걸어가는 길</h2>
-    <div class="path">${open.map((x, i) => `<div class="${x.i < s.i ? 'past' : x === s ? 'here' : 'later'}" title="${esc(x.name)} (${OPS[x.op]})"><i style="--c:var(--${x.op});--h:${Math.round(12 + 46 * (i + 1) / open.length)}%"></i>${x.label.replace('준비 ', '준비')}</div>`).join('')}</div></div></section></main>`;
+  const me = ME;
+  if (!DAY && !me.open.length) { app().innerHTML = `${bar('home', openNotes())}<p class="loading">아직 나온 문제가 없어요. 선생님이 문제를 고르면 여기에 나와요.</p>`; bindBar(); return; }
+  const day = DAY || newDay(), r = summary(day), did = answered(day), next = day.items.find((x) => !x.st) || day.items[0], s = byId[next.p.s];
+  const label = r.done ? '오늘 결과 보기' : DAY ? `이어서 풀기 (${did} / ${r.total})` : '오늘 문제 시작';
+  app().innerHTML = `${bar('home', openNotes())}<main class="home"><section class="hero" style="--c:var(--${s.op})"><h1>${esc(me.name)}, 안녕!</h1><h2>${r.done ? '오늘 문제를 다 풀었어요' : `오늘은 ${r.total}문제`}</h2>${sum(textOf(next.p))}
+    <button class="btn" id="go">${label}</button></section>
+  <section class="way"><div id="cal"></div><div><h2>요즘 나오는 계산</h2><ul class="kinds">${me.open.map((id) => `<li>${rod(byId[id])}${esc(byId[id].name)}</li>`).join('')}</ul></div></section></main>`;
   bindBar(); calendar($('#cal'), me.days); $('#go').onclick = start; scrollTo(0, 0);
 }

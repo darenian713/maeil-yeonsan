@@ -1,6 +1,6 @@
 // 도장 달력과 오답 노트 (학생 화면과 교사 화면이 같이 쓴다)
 import { CONFIG } from './config.js';
-import { byId, stageName, today } from './stages.js';
+import { byId, today } from './stages.js';
 import { esc, $$, rod } from './ui.js';
 import { textOf, MISTAKES } from './calc.js';
 import { openWork } from './board.js';
@@ -37,7 +37,7 @@ export function notebook(host, notes, { teacher = false } = {}) {
       <div class="notes">${list.map((x, i) => { const s = byId[x.p.s]; return `<button data-i="${i}">${rod(s)}<span class="q">${esc(textOf(x.p))}<small>${md(x.date)}, ${[...new Set(x.m)].map((k) => MISTAKES[k]?.[0]).filter(Boolean).join(', ') || '실수 기록 없음'}</small></span><span class="state ${x.fixed ? 'ok' : ''}">${x.fixed ? `${md(x.fixed)} 해결` : x.rv ? `복습 ${x.rv}번` : '복습 기다림'}</span></button>`; }).join('')
       || `<p class="empty">${tab === 'open' ? (teacher ? '못 푼 문제가 없어요.' : '못 푼 문제가 없어요. 세 번 안에 못 맞힌 문제가 여기에 모여요.') : '아직 없어요. 복습 문제를 맞히면 여기로 옮겨져요.'}</p>`}</div>`;
     $$('.seg button', host).forEach((b) => { b.onclick = () => { tab = b.dataset.t; draw(); }; });
-    $$('.notes button', host).forEach((b) => { b.onclick = () => { const x = list[Number(b.dataset.i)]; openWork({ p: x.p, vals: x.v, title: textOf(x.p), info: `${md(x.date)}에 푼 ${stageName(byId[x.p.s])} 문제예요. 빨간 칸이 틀린 곳이에요.` }); }; });
+    $$('.notes button', host).forEach((b) => { b.onclick = () => { const x = list[Number(b.dataset.i)]; openWork({ p: x.p, vals: x.v, title: textOf(x.p), info: `${md(x.date)}에 푼 문제예요. 빨간 칸이 틀린 곳이에요.` }); }; });
   };
   draw();
 }

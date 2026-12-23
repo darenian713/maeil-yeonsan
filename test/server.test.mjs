@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { STAGES, openIds, nearest, recommended } from '../js/stages.js';
+import { STAGES, openIds, recommended } from '../js/stages.js';
 
 function world() {
   const w0 = { busy: false }, books = new Map(), cache = new Map(), props = new Map(); let id = 0, now = Date.parse('2027-02-10T01:00:00Z');
@@ -28,37 +28,34 @@ function world() {
 function ready() {
   const w = world(), a = w.ctx.makeClass_('4-1'), other = world(), b = other.ctx.makeClass_('3-1');
   const teacher = w.post({ action: 'teacherLogin', classId: '4-1', pw: a.pw }).token;
-  const kid = w.post({ action: 'saveStudent', teacher, no: 5, name: '가나다', current: 's9' });
+  const kid = w.post({ action: 'saveStudent', teacher, no: 5, name: '가나다' });
   return { ...w, other, a, b, teacher, pin: kid.pin };
 }
 
-test('화면과 서버의 단계 목록이 같다', () => {
+test('화면과 서버의 계산 목록이 같다', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(world().ctx.S)), STAGES.map((s) => [s.id, s.grade, s.ready ? 1 : 0]));
 });
-test('추천: 4학년은 1~11단계, 3학년은 준비 단계부터', () => {
+test('추천: 우리 학년과 바로 아래 학년', () => {
   assert.deepEqual(Object.keys(recommended(4)), Array.from({ length: 11 }, (_, i) => `s${i + 1}`));
   assert.deepEqual(Object.keys(recommended(3)).slice(0, 3), ['r1', 'r2', 's1']);
-});
-test('닫힌 단계의 학생은 바로 아래 열린 단계로 간다', () => {
-  assert.equal(nearest('s9', ['s4', 's6', 's11']), 's6'); assert.equal(nearest('s2', ['s4']), 's4'); assert.equal(nearest('s2', []), null);
 });
 test('여는 날이 되어야 열리고, 학생별 설정이 우선한다', () => {
   const c = { s1: { on: true, from: '2027-02-11' }, s2: { on: true, from: '' } };
   assert.deepEqual(openIds(c, {}, '2027-02-10'), ['s2']); assert.deepEqual(openIds(c, {}, '2027-02-11'), ['s1', 's2']);
-  assert.deepEqual(openIds(c, { s2: 'off', s3: 'on' }, '2027-02-10'), ['s3']); assert.deepEqual(openIds({}, { s12: 'on' }), []);
+  assert.deepEqual(openIds(c, { s2: 'off', s3: 'on' }, '2027-02-10'), ['s3']); assert.deepEqual(openIds({}, { s5: 'more' }), ['s5']); assert.deepEqual(openIds({}, { s12: 'on' }), []);
 });
 test('학생 로그인, 하루 뒤 만료, 비밀번호는 시트에 그대로 남지 않는다', () => {
   const w = ready(), info = w.post({ action: 'classInfo', code: w.a.code });
   assert.deepEqual(info.nos, [5]); assert.ok(!JSON.stringify(info).includes('가나다'));
   const r = w.post({ action: 'login', classId: '4-1', no: 5, pin: w.pin });
-  assert.equal(r.me.current, 's9'); assert.equal(w.post({ action: 'me', token: r.token }).ok, true);
+  assert.equal(r.me.count, 10); assert.equal(w.post({ action: 'me', token: r.token }).ok, true);
   const text = JSON.stringify([...w.books.values()].flatMap((b) => b.getSheets().map((s) => s.rows)));
   assert.ok(!text.includes(`"${w.pin}"`)); assert.ok(!text.includes(w.a.pw));
   w.tick(24 * 3600e3); assert.equal(w.post({ action: 'me', token: r.token }).error, 'unauthorized');
 });
 test('5번 틀리면 그 번호만 잠기고, 비밀번호를 새로 만들면 풀린다', () => {
   const w = ready(), bad = w.pin === '0000' ? '1111' : '0000';
-  w.post({ action: 'saveStudent', teacher: w.teacher, no: 6, name: '라마바', current: 's9' });
+  w.post({ action: 'saveStudent', teacher: w.teacher, no: 6, name: '라마바' });
   for (let i = 0; i < 5; i++) w.post({ action: 'login', classId: '4-1', no: 5, pin: bad });
   assert.equal(w.post({ action: 'login', classId: '4-1', no: 5, pin: w.pin }).error, 'locked');
   assert.equal(w.post({ action: 'login', classId: '4-1', no: 6, pin: 'x' }).error, 'wrong');
@@ -81,25 +78,26 @@ test('교사는 자기 반만 보고, 토큰을 고치거나 학생 토큰을 �
   assert.equal(w.post({ action: 'resetPin', no: 5 }).error, 'unauthorized');
   w.tick(13 * 3600e3); assert.equal(w.post({ action: 'getClass', teacher: w.teacher }).error, 'unauthorized');
 });
-test('단계를 저장하면 학생에게 반영되고, 준비 안 된 단계는 열리지 않는다', () => {
+test('범위와 하루 문제 수를 저장하면 학생에게 반영되고, 없는 계산은 켜지지 않는다', () => {
   const w = ready();
-  const r = w.post({ action: 'saveStages', teacher: w.teacher, stages: { s6: { on: true, from: '' }, s12: { on: true }, zz: { on: true } }, move: 'teacher' });
-  assert.deepEqual(Object.keys(r.cls.stages), ['s6']);
+  const r = w.post({ action: 'saveStages', teacher: w.teacher, stages: { s6: { on: true, from: '' }, s12: { on: true }, zz: { on: true } }, count: 15 });
+  assert.deepEqual(Object.keys(r.cls.stages), ['s6']); assert.equal(r.cls.count, 15);
+  w.post({ action: 'saveStudent', teacher: w.teacher, no: 5, name: '가나다', over: { s8: 'more', s2: 'x' } });
   const me = w.post({ action: 'login', classId: '4-1', no: 5, pin: w.pin }).me;
-  assert.deepEqual([me.current, me.open], ['s6', ['s6']]);
+  assert.deepEqual([me.count, me.open, me.more], [15, ['s6', 's8'], ['s8']]);
 });
 test('이름이 수식이 되지 않고, 같은 반을 두 번 만들 수 없다', () => {
   const w = ready();
-  const r = w.post({ action: 'saveStudent', teacher: w.teacher, no: 7, name: '=IMPORTXML(1)', current: 's9' });
+  const r = w.post({ action: 'saveStudent', teacher: w.teacher, no: 7, name: '=IMPORTXML(1)' });
   assert.equal(r.students.find((s) => s.no === 7).name, 'IMPORTXML(1)');
   assert.ok(w.ctx.makeClass_('4-1').error); assert.ok(w.ctx.makeClass_('4-2').error); assert.ok(world().ctx.makeClass_('7-1').error);
 });
-test('하루 기록, 도장, 오답 노트가 저장되고 이틀 연속 잘하면 올라간다', async () => {
-  const { makeDay } = await import('../js/practice.js');
+test('하루 기록, 도장, 오답 노트, 계산별 기록이 저장된다', async () => {
+  const { makeDay, byType } = await import('../js/practice.js');
   const w = ready(); let me, n;
   const play = (date, half) => {
     const token = w.post({ action: 'login', classId: '4-1', no: 5, pin: w.pin }).token, cur = w.post({ action: 'me', token }).me;
-    const day = makeDay({ date, classId: '4-1', no: 5, stage: cur.current, open: cur.open, notes: cur.notes });
+    const day = makeDay({ date, classId: '4-1', no: 5, open: cur.open, more: cur.more, count: cur.count, notes: cur.notes });
     day.items.forEach((x, i) => { if (!half || i < 2) x.st = 'ok'; });
     return { token, day };
   };
@@ -109,14 +107,15 @@ test('하루 기록, 도장, 오답 노트가 저장되고 이틀 연속 잘하�
   a.day.items.forEach((x) => { x.st = 'ok'; });
   n = { id: '2027-02-10-01', date: '2027-02-10', p: a.day.items[0].p, v: ['1'], g: '=1', m: ['times'], fixed: '', rv: 0 };
   w.post({ action: 'save', token: a.token, day: a.day, notes: [n] }); me = w.post({ action: 'save', token: a.token, day: a.day, notes: [n] }).me;
-  assert.equal(me.days.length, 1); assert.equal(me.notes.length, 1); assert.deepEqual(me.notes[0].p, n.p); assert.equal(me.current, 's9');
-  a.day.items[0].st = ''; me = w.post({ action: 'save', token: a.token, day: a.day }).me; assert.equal(me.days.length, 1);
+  assert.equal(me.days.length, 1); assert.equal(me.notes.length, 1); assert.deepEqual(me.notes[0].p, n.p);
+  a.day.items[0].st = ''; me = w.post({ action: 'save', token: a.token, day: a.day }).me; assert.equal(me.days.length, 1); a.day.items[0].st = 'ok';
   w.tick(24 * 3600e3);
   const b = play('2027-02-11'); assert.ok(b.day.items.some((x) => x.role === 'review'));
   me = w.post({ action: 'save', token: b.token, day: b.day, notes: [{ ...n, fixed: '2027-02-11', rv: 1 }] }).me;
-  assert.equal(me.current, 's10'); assert.equal(me.notes[0].fixed, '2027-02-11');
+  assert.equal(me.notes[0].fixed, '2027-02-11');
   const t = w.post({ action: 'teacherLogin', classId: '4-1', pw: w.a.pw }).token;
-  assert.deepEqual(w.post({ action: 'getClass', teacher: t }).done, [5]); assert.equal(w.post({ action: 'record', teacher: t, no: 5 }).days.length, 2);
+  const g = w.post({ action: 'getClass', teacher: t }); assert.deepEqual(g.stats[5], [a, b].map((x) => ({ date: x.day.date, t: byType(x.day.items) })));
+  assert.deepEqual(g.done, [5]); assert.equal(w.post({ action: 'record', teacher: t, no: 5 }).days.length, 2);
   assert.equal(w.post({ action: 'record', teacher: b.token, no: 5 }).error, 'unauthorized');
   assert.equal(w.post({ action: 'save', token: b.token, day: { ...b.day, date: '2028-01-01' } }).error, 'bad_input'); assert.equal(w.post({ action: 'save', day: b.day }).error, 'unauthorized');
 });
@@ -126,7 +125,7 @@ test('반 코드로 서버를 찾고, 붐비면 알려 주고, 걸린 시간을 
   const w = ready(), token = w.post({ action: 'login', classId: '4-1', no: 5, pin: w.pin }).token;
   assert.match(w.a.code, /^41\d{4}$/); assert.equal(classOf({ code: w.a.code }), '4-1'); assert.equal(classOf({ token }), '4-1'); assert.equal(classOf({ teacher: w.teacher }), '4-1'); assert.equal(classOf({ classId: '3-2' }), '3-2');
   assert.ok(pause(0, 0) === 1000 && pause(2, 1) === 8000);
-  const day = makeDay({ date: '2027-02-10', classId: '4-1', no: 5, stage: 's9', open: ['s9'] }), save = () => w.post({ action: 'save', token, day, lag: { login: 2140, save: 3050 } });
+  const day = makeDay({ date: '2027-02-10', classId: '4-1', no: 5, open: ['s9'] }), save = () => w.post({ action: 'save', token, day, lag: { login: 2140, save: 3050 } });
   w.w0.busy = true; assert.equal(save().error, 'busy'); w.w0.busy = false; assert.equal(save().ok, true);
   assert.deepEqual(w.post({ action: 'getClass', teacher: w.teacher }).speed, { n: 1, login: 2.1, save: 3.1 });
 });
@@ -156,15 +155,23 @@ test('교사가 비밀번호를 정하고, 로그인 유지는 30일 간다', ()
 });
 
 test('명단을 한꺼번에 추가하고 비밀번호를 한꺼번에 새로 만든다', () => {
-  const w = ready(), add = (list, teacher = w.teacher) => w.post({ action: 'addStudents', teacher, list, current: 's4' });
+  const w = ready(), add = (list, teacher = w.teacher) => w.post({ action: 'addStudents', teacher, list });
   const r = add([{ no: 1, name: '가' }, { no: 5, name: '덮어쓰기' }, { no: 2, name: '=나', pin: '0420' }]);
   assert.deepEqual(r.pins.map((p) => [p.no, p.name]), [[1, '가'], [2, '나']]); assert.equal(r.pins[1].pin, '0420'); assert.deepEqual(r.skipped, [5]);
   assert.deepEqual(r.students.map((s) => [s.no, s.name]), [[1, '가'], [2, '나'], [5, '가나다']]);
   const login = (no, pin) => w.post({ action: 'login', classId: '4-1', no, pin });
-  for (const p of r.pins) assert.equal(login(p.no, p.pin).me.current, 's4');
+  for (const p of r.pins) assert.equal(login(p.no, p.pin).me.no, p.no);
   assert.ok(login(5, w.pin).ok);
   const n = w.post({ action: 'resetPins', teacher: w.teacher, nos: [1, 5, 77] }).pins; assert.deepEqual(n.map((p) => p.no), [1, 5]);
   for (const p of n) assert.ok(login(p.no, p.pin).ok);
   assert.ok(login(2, '0420').ok);
   assert.equal(add([{ no: 0, name: 'x' }]).error, 'bad_input'); assert.equal(add([{ no: 9, name: 'x' }], 'x').error, 'unauthorized'); assert.equal(w.post({ action: 'resetPins', nos: [1] }).error, 'unauthorized');
+});
+
+test('예전 시트도 그대로 이어 쓴다: 첫 줄 이름, 하루 문제 수, 계산별 기록이 없는 날', () => {
+  const w = ready(), sh = (n) => w.master.getSheetByName(n).rows;
+  sh('반')[1][6] = 'auto'; sh('하루기록')[0].length = 15; sh('하루기록').push(['2027-02-09-5', '2027-02-09', '5', 's9', '4', '6', '1', '1', '3', '4', '300', 'Y', '{}', '', '']);
+  const g = w.post({ action: 'getClass', teacher: w.teacher });
+  assert.equal(g.cls.count, 10); assert.deepEqual(g.stats, {}); assert.equal(sh('하루기록')[0][15], '계산별 기록'); assert.equal(sh('반')[0][6], '하루 문제 수');
+  assert.equal(w.post({ action: 'record', teacher: w.teacher, no: 5 }).days.length, 1);
 });

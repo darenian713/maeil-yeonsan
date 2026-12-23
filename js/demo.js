@@ -1,31 +1,34 @@
 // 체험용 서버: Apps Script와 같은 요청을 이 기기 안에서 처리한다. 실제 학생 자료를 넣지 않는다.
-import { recommended, openIds, nearest, byId, today } from './stages.js';
-import { makeDay, summary, moveStage } from './practice.js';
+import { recommended, openIds, moreIds, byId, today } from './stages.js';
+import { makeDay, summary, byType, countOf } from './practice.js';
 import { buildModel, solved, given, check, rngOf } from './calc.js';
-const KEY = 'my:demo2';
+const KEY = 'my:demo3';
 const NAMES = '김하늘 이도윤 박서아 최지호 정유나 강민재 조은서 윤시우 장하린 임준서 한소율 오건우 서지안 신태오 권나은 황이안 안채원 송우진 류다인 전하준 홍세아 고은찬'.split(' ');
-const SPOT = ['s9', 's11', 's8', 's9', 's10', 's6', 's11', 's7', 's9', 's11', 's4', 's8', 's10', 's9', 's11', 's5', 's7', 's10', 's9', 's3', 's8', 's11'];
+// 약한 계산을 가진 학생 (번호: 계산)
+const SPOT = { 2: 's6', 5: 's11', 9: 's9', 12: 's6', 14: 's2', 17: 's6', 21: 's8' };
 const seed = () => ({
-  cls: { id: '4-1', name: '4학년 1반', grade: 4, code: '410204', move: 'auto', stages: recommended(4) },
+  cls: { id: '4-1', name: '4학년 1반', grade: 4, code: '410204', count: 10, stages: recommended(4) },
   pw: 'yeonsan41',
-  students: NAMES.map((name, i) => ({ no: i + 1, name, pin: '1234', active: true, current: SPOT[i], over: i === 19 ? { r2: 'on' } : {} })),
+  students: NAMES.map((name, i) => ({ no: i + 1, name, pin: '1234', active: true, over: i === 19 ? { r2: 'on' } : i === 7 ? { s4: 'more' } : {} })),
 });
 let mem = null;
 /** 지난 4주의 지어낸 기록: 도장과 오답 노트가 비어 보이지 않게 */
 function past(st) {
-  const rng = rngOf(`past${st.no}`), days = [], notes = [], open = openIds(recommended(4)), stage = nearest(st.current, open);
+  const rng = rngOf(`past${st.no}`), days = [], notes = [], open = openIds(recommended(4), st.over);
   for (let back = 28; back > 0; back--) {
     const d = new Date(); d.setDate(d.getDate() - back);
     if ([0, 6].includes(d.getDay()) || rng() < 0.15) continue;
-    const date = today(d), n = stage === 's9' || stage === 's11' ? 6 : 10, score = back > 1 && rng() < 0.2 ? n : n - 1 - Math.floor(rng() * 3);
-    days.push({ date, stage, score, total: n, fixed: n - score, failed: 0, nowOk: 3, nowN: 5, ms: 300000 + Math.floor(rng() * 240000), done: true });
-    if (score < n && notes.length < 5 && rng() < 0.45) {
-      const p = makeDay({ date, classId: 'demo', no: st.no, stage, open }).items[0].p, m = buildModel(p);
-      let v = solved(m);
+    const date = today(d), day = makeDay({ date, classId: 'demo', no: st.no, open, more: moreIds(st.over), count: 10 }), great = rng() < 0.25;
+    day.ms = 300000 + Math.floor(rng() * 240000);
+    for (const it of day.items) {
+      const weak = it.p.s === SPOT[st.no];
+      if (rng() < (weak ? 0.3 : great ? 1 : 0.92)) { it.st = 'ok'; continue; }
+      const m = buildModel(it.p); let v = solved(m);
       if (m.type === 'answer') v = String(Number(v) + 1); else { v = [...v]; const i = m.order[Math.floor(rng() * 3)]; v[i] = String((Number(v[i] || 0) + 1 + Math.floor(rng() * 7)) % 10); if (m.cells[i].ok.includes(v[i])) v[i] = String((Number(v[i]) + 1) % 10); }
-      const r = check(m, v);
-      notes.push({ id: `${date}-01`, date, p, v, g: given(m, v), m: [r.type], fixed: notes.length % 2 && days.length > 3 ? today(new Date(d.getTime() + 864e5)) : '', rv: notes.length % 2 });
+      it.m = [check(m, v).type]; it.st = 'fixed';
+      if (notes.length < 5 && !notes.some((n) => n.date === date) && rng() < 0.5) { it.st = 'fail'; notes.push({ id: `${date}-01`, date, p: it.p, v, g: given(m, v), m: it.m, fixed: notes.length % 2 && days.length > 3 ? today(new Date(d.getTime() + 864e5)) : '', rv: notes.length % 2 }); }
     }
+    days.push({ ...summary(day), t: byType(day.items) });
   }
   return { days, notes, works: {} };
 }
@@ -41,7 +44,7 @@ export function demo(req) {
   const db = load(), a = req.action;
   const me = (st) => {
     const open = openIds(db.cls.stages, st.over);
-    return { no: st.no, name: st.name, className: db.cls.name, open, current: nearest(st.current, open), days: rec(db, st).days, notes: rec(db, st).notes, day: rec(db, st).works[today()] || null };
+    return { no: st.no, name: st.name, className: db.cls.name, open, more: moreIds(st.over), count: db.cls.count, days: rec(db, st).days, notes: rec(db, st).notes, day: rec(db, st).works[today()] || null };
   };
   if (a === 'classInfo') return req.code === db.cls.code
     ? { ok: true, classId: db.cls.id, name: db.cls.name, nos: db.students.filter((s) => s.active).map((s) => s.no) } : no('no_class');
@@ -59,14 +62,10 @@ export function demo(req) {
   if (a === 'save') {
     const st = db.students.find((s) => `demo.${s.no}` === req.token && s.active);
     if (!st) return no('unauthorized');
-    const r = rec(db, st), sm = summary(req.day), had = r.days.some((d) => d.date === sm.date);
+    const r = rec(db, st), sm = { ...summary(req.day), t: byType(req.day.items) };
     r.works = { [req.day.date]: req.day };
     for (const n of req.notes || []) r.notes = [...r.notes.filter((x) => x.id !== n.id), n];
-    if (sm.done) {
-      r.days = [...r.days.filter((d) => d.date !== sm.date), sm];
-      const open = openIds(db.cls.stages, st.over);
-      if (!had && db.cls.move === 'auto') st.current = moveStage(nearest(st.current, open), open, r.days);
-    }
+    if (sm.done) r.days = [...r.days.filter((d) => d.date !== sm.date), sm];
     save();
     return { ok: true, me: me(st) };
   }
@@ -84,21 +83,22 @@ export function demo(req) {
     db.pw = String(req.pw).trim(); save();
     return { ok: true, token: 'demo.teacher' };
   }
-  if (a === 'getClass') return { ok: true, cls: db.cls, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no) };
+  if (a === 'getClass') return { ok: true, cls: db.cls, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no),
+    stats: Object.fromEntries(db.students.map((s) => [s.no, rec(db, s).days.map(({ date, t }) => ({ date, t }))])) };
   if (a === 'record') {
     const st = db.students.find((s) => s.no === req.no);
     return st ? { ok: true, days: rec(db, st).days, notes: rec(db, st).notes } : no('not_found');
   }
   if (a === 'saveStages') {
     db.cls.stages = Object.fromEntries(Object.entries(req.stages).filter(([id, v]) => byId[id]?.ready && v.on));
-    db.cls.move = req.move === 'teacher' ? 'teacher' : 'auto';
+    db.cls.count = countOf(req.count);
     save();
     return { ok: true, cls: db.cls };
   }
   if (a === 'saveStudent') {
     let st = db.students.find((s) => s.no === req.no), pin;
     if (!st) { pin = newPin(); st = { no: req.no, pin }; db.students.push(st); db.students.sort((x, y) => x.no - y.no); }
-    Object.assign(st, { name: req.name, active: req.active !== false, current: req.current, over: req.over || {} });
+    Object.assign(st, { name: req.name, active: req.active !== false, over: req.over || {} });
     save();
     return { ok: true, students: db.students.map(view), pin };
   }
@@ -107,7 +107,7 @@ export function demo(req) {
     for (const x of req.list) {
       if (db.students.some((s) => s.no === x.no)) { skipped.push(x.no); continue; }
       const pin = x.pin || newPin();
-      db.students.push({ no: x.no, name: x.name, pin, active: true, current: req.current, over: {} });
+      db.students.push({ no: x.no, name: x.name, pin, active: true, over: {} });
       db.rec[x.no] = { days: [], notes: [], works: {} };
       pins.push({ no: x.no, name: x.name, pin });
     }
