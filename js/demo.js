@@ -78,6 +78,12 @@ export function demo(req) {
     return { ok: true, token: 'demo.teacher' };
   }
   if (req.teacher !== 'demo.teacher') return no('unauthorized');
+  if (a === 'setPassword') {
+    if (req.old !== db.pw) return no('wrong', { left: 4 });
+    if (String(req.pw).trim().length < 6) return no('weak');
+    db.pw = String(req.pw).trim(); save();
+    return { ok: true, token: 'demo.teacher' };
+  }
   if (a === 'getClass') return { ok: true, cls: db.cls, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no) };
   if (a === 'record') {
     const st = db.students.find((s) => s.no === req.no);

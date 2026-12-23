@@ -45,6 +45,8 @@ export const MESSAGES = {
   busy: '지금 많이 붐벼요. 잠시 뒤에 다시 해 보세요.',
   locked: '여러 번 틀려서 10분 동안 잠겼어요.',
   unauthorized: '로그인 시간이 끝났어요. 다시 로그인해 주세요.',
+  weak: '여섯 글자 이상으로, 123456이나 같은 글자만 반복한 것, 반 코드는 빼고 정해 주세요.',
+  unknown_action: '서버 코드가 예전 것이에요. 구글 시트의 Apps Script를 새 코드로 바꾸고 다시 배포해 주세요.',
   no_class: '이 반 코드가 없어요. 숫자를 다시 확인해 보세요.',
 };
 export const say = (e) => MESSAGES[e.code] || '처리하지 못했어요. 잠시 뒤에 다시 해 보세요.';

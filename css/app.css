@@ -24,6 +24,8 @@ button:disabled{cursor:default}
 .field{display:grid;gap:6px;font-weight:650}
 .field input,.field select,.date{min-height:48px;padding:0 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);width:100%}
 
+.check{display:flex;gap:10px;align-items:start;font-weight:650;min-height:44px}.check input{width:22px;height:22px;margin:2px 0 0;flex:none;accent-color:var(--main)}.check small{display:block;font-size:14px;font-weight:500;color:var(--soft)}
+
 /* 로그인: 왼쪽은 수 막대 그림, 오른쪽은 입력 */
 .gate{flex:1;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 .art{background:var(--field);color:#fff;display:flex;flex-direction:column;overflow:hidden;position:relative}

@@ -5,7 +5,7 @@
  * 문제는 앱(js/stages.js, js/calc.js)에 모두 들어 있고, 여기에는 담임이 연 단계만 저장한다.
  * 비밀번호는 그대로 저장하지 않고, 스크립트 속성의 비밀값(SECRET)으로 변환해 저장한다.
  */
-const TZ = 'Asia/Seoul', MAX_FAILS = 5, LOCK_SEC = 600, TEACHER_HOURS = 12;
+const TZ = 'Asia/Seoul', MAX_FAILS = 5, LOCK_SEC = 600, TEACHER_HOURS = 12, KEEP_DAYS = 30;
 const CLASS_HEAD = ['반', '이름', '학년', '반 코드', '(쓰지 않음)', '교사 비밀번호(변환)', '이동 방식', '열린 단계'];
 const DAY_HEAD = ['id', '날짜', '번호', '단계', '한 번에 맞힘', '문제 수', '고쳐서 맞힘', '오답', '지금 단계 맞힘', '지금 단계 문제', '걸린 시간(초)', '완료', '문제별 기록', '로그인(초)', '가장 느린 저장(초)'];
 const NOTE_HEAD = ['id', '날짜', '번호', '단계', '문제', '입력한 답', '실수', '해결한 날', '복습 횟수', '풀이'];
@@ -19,7 +19,7 @@ const ready_ = function (id) { const i = at_(id); return i >= 0 && !!STAGES[i][2
 
 // ---------- 메뉴 ----------
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('매일 연산').addItem('우리 반 만들기', 'menuMakeClass').addItem('교사 비밀번호 새로 만들기', 'menuResetTeacher').addToUi();
+  SpreadsheetApp.getUi().createMenu('매일 연산').addItem('우리 반 만들기', 'menuMakeClass').addItem('교사 비밀번호 정하기', 'menuResetTeacher').addToUi();
 }
 function menuMakeClass() {
   const ui = SpreadsheetApp.getUi(), r = ui.prompt('우리 반 만들기', '학년-반을 넣으세요. 예: 4-1', ui.ButtonSet.OK_CANCEL);
@@ -30,9 +30,19 @@ function menuMakeClass() {
 function menuResetTeacher() {
   const ui = SpreadsheetApp.getUi(), c = classes_()[0];
   if (!c) { ui.alert('먼저 우리 반 만들기를 눌러 주세요.'); return; }
-  const pw = randomPw_();
-  classSheet_().getRange(c.row, 6).setValue(hash_('t|' + c.id + '|' + pw));
-  ui.alert('새 비밀번호: ' + pw + '\n\n지금만 보입니다. 적어 두세요.');
+  const r = ui.prompt('교사 비밀번호 정하기', '쓰고 싶은 비밀번호를 넣으세요. 여섯 글자 이상이면 됩니다.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const pw = r.getResponseText().trim();
+  if (weak_(pw, c)) { ui.alert(WEAK); return; }
+  setPw_(c, pw);
+  ui.alert('비밀번호를 바꿨습니다. 교사 화면에서 다시 로그인해 주세요.');
+}
+const WEAK = '여섯 글자 이상으로, 123456이나 같은 글자만 반복한 것, 반 코드는 빼고 정해 주세요.';
+function weak_(pw, c) { return pw.length < 6 || pw.length > 50 || /^(.)\1+$/.test(pw) || '01234567890'.indexOf(pw) >= 0 || '09876543210'.indexOf(pw) >= 0 || pw === c.code; }
+function setPw_(c, pw) {
+  c.pw = hash_('t|' + c.id + '|' + pw);
+  classSheet_().getRange(c.row, 6).setValue(c.pw);
+  CacheService.getScriptCache().remove('t|' + c.id);
 }
 function makeClass_(id) {
   const m = /^([3-6])-([1-9])$/.exec(id);
@@ -84,6 +94,13 @@ function handle_(q) {
   switch (q.action) {
     case 'getClass': return { ok: true, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), speed: speed_(c) };
     case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)) };
+    case 'setPassword': {
+      const bad = guard_('t|' + c.id, c.pw === hash_('t|' + c.id + '|' + String(q.old || '')));
+      if (bad) return bad;
+      const pw = String(q.pw || '').trim();
+      if (weak_(pw, c)) return no_('weak');
+      return locked_(function () { setPw_(c, pw); return { ok: true, token: teacherToken_(c, String(q.teacher).split('.')[1]) }; });
+    }
     case 'saveStages': return locked_(function () { return saveStages_(c, q); });
     case 'saveStudent': return locked_(function () { return saveStudent_(c, q); });
     case 'resetPin': return locked_(function () {
@@ -166,14 +183,19 @@ function teacherLogin_(q) {
   if (!c) return no_('no_class');
   const bad = guard_('t|' + c.id, c.pw === hash_('t|' + c.id + '|' + String(q.pw || '')));
   if (bad) return bad;
+  return { ok: true, token: teacherToken_(c, q.keep ? 'k' : 't') };
+}
+// t: 12시간, k: 30일(로그인 유지). 비밀번호를 바꾸면 모두 끊긴다
+function teacherToken_(c, kind) {
   const issued = String(Date.now());
-  return { ok: true, token: [c.id, 't', issued, sig_('t', c.id, 't', issued, c.pw)].join('.') };
+  return [c.id, kind, issued, sig_('t', c.id, kind, issued, c.pw)].join('.');
 }
 function teacherClass_(token) {
   const p = String(token || '').split('.');
-  if (p.length !== 4 || p[1] !== 't' || !(Date.now() - Number(p[2]) < TEACHER_HOURS * 3600e3)) return null;
+  if (p.length !== 4 || (p[1] !== 't' && p[1] !== 'k')) return null;
+  if (!(Date.now() - Number(p[2]) < (p[1] === 'k' ? KEEP_DAYS * 24 : TEACHER_HOURS) * 3600e3)) return null;
   const c = findClass_(p[0]);
-  return c && sig_('t', c.id, 't', p[2], c.pw) === p[3] ? c : null;
+  return c && sig_('t', c.id, p[1], p[2], c.pw) === p[3] ? c : null;
 }
 
 // ---------- 단계 ----------

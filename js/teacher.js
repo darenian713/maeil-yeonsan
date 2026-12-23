@@ -27,13 +27,15 @@ async function load() {
 async function login(msg = '') {
   app().innerHTML = gate(`<form id="f" style="display:grid;gap:16px"><div><h2>선생님 로그인</h2><p class="soft">우리 반 단계와 학생을 관리해요.</p></div>
     <label class="field">반<select id="class-pick"></select></label><label class="field">비밀번호<input id="teacher-password" type="password" autocomplete="current-password"></label>
+    <label class="check"><input type="checkbox" id="keep" ${mem.get('keep') ? 'checked' : ''}><span>이 컴퓨터에서 30일 동안 로그인 유지<small>학생이 쓰는 기기에서는 켜지 마세요.</small></span></label>
     <p class="err" role="alert">${esc(msg)}</p><button class="btn main">로그인</button>
     ${isDemo ? '<p class="demo">체험용이에요. 비밀번호 <b>yeonsan41</b></p>' : ''}<div><a class="link" href="#">학생 화면</a></div></form>`, '우리 반에 맞는 단계를 골라 열어요');
   $('#f').onsubmit = async (e) => {
     e.preventDefault();
     const b = $('#f .main'); b.disabled = true;
     try {
-      T.token = (await api('teacherLogin', { classId: $('#class-pick').value, pw: $('#teacher-password').value })).token;
+      T.token = (await api('teacherLogin', { classId: $('#class-pick').value, pw: $('#teacher-password').value, keep: $('#keep').checked })).token;
+      mem.set('keep', $('#keep').checked);
       mem.set('teacher', T.token);
       await load();
     } catch (x) { if ($('.err')) { $('.err').textContent = x.code === 'wrong' ? `비밀번호가 달라요. ${x.data.left}번 더 틀리면 10분 동안 잠겨요.` : say(x); b.disabled = false; } }
@@ -104,12 +106,14 @@ function kidsView() {
   return `<div class="head"><div><h1>학생 ${live.length}명</h1><p class="soft">이름을 누르면 단계와 비밀번호를 바꿀 수 있어요.${isDemo ? ' 체험용으로 지어낸 명단이에요.' : ''}</p></div><button class="btn main" id="add">학생 추가</button></div>
   <p><b>오늘 다 푼 학생 ${live.filter((k) => T.done.includes(k.no)).length}명</b>${T.speed?.login ? ` <span class="soft small">로그인 평균 ${T.speed.login.toFixed(1)}초${T.speed.save ? `, 가장 느린 저장 ${T.speed.save.toFixed(1)}초` : ''}</span>` : ''}</p>
   <div class="note"><span>학생이 처음 들어올 때 넣는 반 코드</span><span class="code">${esc(T.cls.code)}</span></div>
+  <div class="note"><span>교사 비밀번호</span><button class="btn" id="pw">바꾸기</button></div>
   <div class="kids">${T.kids.map((k) => { const s = byId[whereIs(k)], o = Object.keys(k.over || {}).length;
     return `<button data-no="${Number(k.no)}"><em>${Number(k.no)}</em><span>${esc(k.name)}<small>${!k.active ? '사용 안 함' : T.done.includes(k.no) ? '오늘 다 풀었어요' : o ? `따로 정한 단계 ${o}개` : ''}</small></span>${s ? rod(s) : '<span class="soft small">없음</span>'}</button>`; }).join('')}</div>`;
 }
 function bindKids() {
   $$('[data-no]').forEach((b) => { b.onclick = () => kid(T.kids.find((k) => k.no === Number(b.dataset.no))); });
   $('#add').onclick = () => kid(null);
+  $('#pw').onclick = password;
 }
 function kid(k) {
   const isNew = !k, open0 = openIds(T.cls.stages);
@@ -155,4 +159,26 @@ function record(k, r) {
   $$('.nav, .seg button, .notes button', d).forEach((b) => { b.type = 'button'; });
   d.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.classList.contains('btn')) e.preventDefault(); });
   d.showModal(); d.onclose = () => d.remove();
+}
+
+function password() {
+  const d = document.createElement('dialog');
+  d.innerHTML = `<form><h2>교사 비밀번호 바꾸기</h2>
+    <label class="field">지금 비밀번호<input id="pw-old" type="password" autocomplete="current-password"></label>
+    <label class="field">새 비밀번호<input id="pw-new" type="password" autocomplete="new-password"></label>
+    <label class="field">새 비밀번호 한 번 더<input id="pw-again" type="password" autocomplete="new-password"></label>
+    <p class="soft small">여섯 글자 이상이면 돼요. 바꾸면 다른 기기의 교사 로그인은 풀려요.</p><p class="err" role="alert"></p>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn" id="pw-close">닫기</button><button class="btn main">바꾸기</button></div></form>`;
+  document.body.append(d); d.showModal(); d.onclose = () => d.remove();
+  $('#pw-close', d).onclick = () => d.close();
+  $('form', d).onsubmit = async (e) => {
+    e.preventDefault();
+    const err = $('.err', d), pw = $('#pw-new', d).value, b = $('.main', d);
+    if (pw !== $('#pw-again', d).value) { err.textContent = '새 비밀번호 두 개가 서로 달라요.'; return; }
+    b.disabled = true;
+    try {
+      T.token = (await api('setPassword', { teacher: T.token, old: $('#pw-old', d).value, pw })).token;
+      mem.set('teacher', T.token); d.close(); toast('비밀번호를 바꿨어요');
+    } catch (x) { err.textContent = x.code === 'wrong' ? `지금 비밀번호가 달라요. ${x.data.left}번 더 틀리면 10분 동안 잠겨요.` : say(x); b.disabled = false; }
+  };
 }

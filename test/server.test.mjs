@@ -142,3 +142,15 @@ test('실제 주소로 부를 때: 붐비면 저절로 다시 보내고, 새 비
     await assert.rejects(api('classInfo', { code: '620000' }), { code: 'no_class' });
   } finally { globalThis.setTimeout = real; }
 });
+
+test('교사가 비밀번호를 정하고, 로그인 유지는 30일 간다', () => {
+  const w = ready(), set = (old, pw, teacher = w.teacher) => w.post({ action: 'setPassword', teacher, old, pw });
+  assert.equal(set('x', 'haeundae7').error, 'wrong');
+  for (const p of ['abc', '123456', '777777', w.a.code]) assert.equal(set(w.a.pw, p).error, 'weak');
+  const r = set(w.a.pw, ' haeundae7 '); assert.ok(r.ok); assert.equal(w.post({ action: 'getClass', teacher: r.token }).ok, true);
+  assert.equal(w.post({ action: 'getClass', teacher: w.teacher }).error, 'unauthorized');
+  const login = (keep) => w.post({ action: 'teacherLogin', classId: '4-1', pw: 'haeundae7', keep }).token, short = login(false), long = login(true), day = 24 * 3600e3;
+  w.tick(day); assert.equal(w.post({ action: 'getClass', teacher: short }).error, 'unauthorized'); assert.equal(w.post({ action: 'getClass', teacher: long }).ok, true);
+  assert.equal(w.post({ action: 'getClass', teacher: short.replace('.t.', '.k.') }).error, 'unauthorized');
+  w.tick(30 * day); assert.equal(w.post({ action: 'getClass', teacher: long }).error, 'unauthorized');
+});
