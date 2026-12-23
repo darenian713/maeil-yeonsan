@@ -1,6 +1,6 @@
 import { api, say, isDemo } from './api.js';
 import { STAGES, byId, today } from './stages.js';
-import { $, $$, esc, math, app, mem, toast, gate, rod } from './ui.js';
+import { $, $$, esc, math, app, mem, toast, gate, rod, school } from './ui.js';
 import { makeDay, summary, countOf } from './practice.js';
 import { calendar, notebook } from './records.js';
 import { solve, result } from './solve.js';
@@ -209,7 +209,7 @@ function playMore() {
 }
 
 // ---------- 첫 화면과 오답 노트 ----------
-const bar = (tab, open) => `<div class="bar"><strong>매일 연산</strong><div class="tabs" role="tablist"><button role="tab" id="t-home" aria-selected="${tab === 'home'}">오늘</button><button role="tab" id="t-notes" aria-selected="${tab === 'notes'}">오답 노트${open ? ` <b class="cnt">${open}</b>` : ''}</button></div><span class="soft">${esc(ME.className)} ${Number(ME.no)}번</span><button class="link" id="out">로그아웃</button></div>`;
+const bar = (tab, open) => `<div class="bar"><strong>매일 연산 ${school}</strong><div class="tabs" role="tablist"><button role="tab" id="t-home" aria-selected="${tab === 'home'}">오늘</button><button role="tab" id="t-notes" aria-selected="${tab === 'notes'}">오답 노트${open ? ` <b class="cnt">${open}</b>` : ''}</button></div><span class="soft">${esc(ME.className)} ${Number(ME.no)}번</span><button class="link" id="out">로그아웃</button></div>`;
 function bindBar() {
   $('#t-home').onclick = home; $('#t-notes').onclick = notes;
   $('#out').onclick = () => { mem.set('token', null); ME = DAY = MORE = null; toast('로그아웃했어요'); student(); };
