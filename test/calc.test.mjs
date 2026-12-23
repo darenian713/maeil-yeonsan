@@ -58,3 +58,25 @@ test('이틀 연속 기준으로만 단계를 옮긴다', () => {
   assert.equal(moveStage('s9', open, [D('1', 4), D('2', 5)]), 's10'); assert.equal(moveStage('s9', open, [D('1', 2), D('2', 1)]), 's8');
   assert.equal(moveStage('s9', open, [D('1', 5), D('2', 3)]), 's9'); assert.equal(moveStage('s9', open, [D('1', 5, 's8'), D('2', 5)]), 's9'); assert.equal(moveStage('s10', open, [D('1', 5, 's10'), D('2', 5, 's10')]), 's10');
 });
+
+test('칸 이동: 순서대로 쓰면 풀이 순서, 왼쪽부터 쓰면 오른쪽으로', async () => {
+  const { nextCell } = await import('../js/calc.js');
+  for (const s of ready) { const rng = rngOf(`n${s}`); for (let k = 0; k < 200; k++) {
+    const m = buildModel(makeProblem(s, rng)); if (m.type === 'answer') continue;
+    // 일의 자리부터: 순서를 그대로 따라간다 (모든 칸에 숫자를 넣는다고 보고)
+    let v = emptyVals(m), at = { sel: m.order[0], ltr: false }; const path = [];
+    for (let n = 0; n < m.order.length; n++) { path.push(at.sel); v[at.sel] = '1'; at = nextCell(m, v, at.sel, at); }
+    assert.deepEqual(path, m.order, s);
+    if (m.div) continue;
+    // 줄마다 왼쪽 끝부터: 그 줄을 오른쪽으로 다 쓰고, 다음 줄의 일의 자리로 간다
+    for (const r of new Set(m.order.map((i) => m.cells[i].r))) {
+      const row = m.order.filter((i) => m.cells[i].r === r).sort((a, b) => m.cells[a].c - m.cells[b].c);
+      for (const skip of row.length > 2 ? [0, 1] : [0]) {
+        v = emptyVals(m); at = { sel: row[skip], ltr: false }; const go = [];
+        for (let n = skip; n < row.length; n++) { go.push(at.sel); v[at.sel] = '1'; at = nextCell(m, v, at.sel, at); }
+        assert.deepEqual(go, row.slice(skip), s);
+        const below = m.order.find((i) => m.cells[i].r === r + 1); if (below != null) assert.equal(at.sel, below); else assert.equal(at.sel, row.at(-1));
+      }
+    }
+  } }
+});

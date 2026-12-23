@@ -1,7 +1,7 @@
 // 문제 풀이와 결과 화면
 import { $, $$, esc, app, mem } from './ui.js';
 import { byId, stageName } from './stages.js';
-import { buildModel, emptyVals, check, solved, given, textOf, MISTAKES } from './calc.js';
+import { buildModel, emptyVals, nextCell, check, solved, given, textOf, MISTAKES } from './calc.js';
 import { summary, MAX_TRIES } from './practice.js';
 import { boardHtml, openWork } from './board.js';
 import { stamp } from './records.js';
@@ -24,7 +24,7 @@ export function solve(day, cb) {
   const say = (html, cls = '') => { $('#fb').className = `fb ${cls}`; $('#fb').innerHTML = html; };
   const draw = () => {
     $('#bd').innerHTML = boardHtml(m, phase === 'fail' ? solved(m) : vals, { sel: phase === 'solve' ? sel : -1, wrong: phase === 'solve' ? wrong : [], live: phase === 'solve', answer: phase === 'fail' });
-    $$('#bd [data-i]').forEach((b) => { b.onclick = () => { sel = Number(b.dataset.i); draw(); }; });
+    $$('#bd [data-i]').forEach((b) => { b.onclick = () => { sel = Number(b.dataset.i); ltr = false; draw(); }; });
     $$('.pad button').forEach((b) => { b.disabled = phase !== 'solve'; });
     $('.pad .go').disabled = phase !== 'solve' || !(m.type === 'answer' ? vals : vals.some((v) => v !== ''));
   };
@@ -37,14 +37,13 @@ export function solve(day, cb) {
       vals = [...vals];
       if (k === 'del') { if (vals[sel] === '' && o > 0) sel = m.order[o - 1]; vals[sel] = ''; wrong = wrong.filter((i) => i !== sel); } else {
         vals[sel] = k; wrong = wrong.filter((i) => i !== sel);
-        const later = m.order.slice(o + 1);
-        const next = it.n ? wrong[0] ?? later.find((i) => vals[i] === '') : quick ? later.find((i) => m.cells[i].fin && vals[i] === '') : later[0];
-        if (next != null && o >= 0) sel = next;
+        if (it.n && wrong.length) sel = wrong[0];
+        else if (o >= 0) ({ sel, ltr } = nextCell(m, vals, sel, { ltr, only: quick ? (c) => c.fin : undefined }));
       }
     }
     keep(); draw();
   };
-  let quick = false;
+  let quick = false, ltr = false;
   /** 화살표 키: 같은 줄의 옆 칸으로 */
   const step = (d) => {
     if (phase !== 'solve' || m.type !== 'grid') return;

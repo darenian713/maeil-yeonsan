@@ -115,6 +115,20 @@ export function buildModel(p) {
 export const emptyVals = (m) => (m.type === 'answer' ? '' : m.cells.map(() => ''));
 export const solved = (m) => (m.type === 'answer' ? m.ans : m.cells.map((c) => (c.in ? c.v : '')));
 
+/**
+ * 숫자를 넣은 뒤 옮겨 갈 칸. 보통은 풀이 순서(일의 자리부터)로 가고,
+ * 오른쪽 옆 칸이 비어 있으면 왼쪽부터 쓰는 것으로 보고 오른쪽으로 간다.
+ */
+export function nextCell(m, vals, sel, { ltr = false, only = () => true } = {}) {
+  const c = m.cells[sel], empty = (i) => vals[i] === '' && only(m.cells[i]);
+  const right = m.order.find((i) => { const x = m.cells[i]; return x.r === c.r && x.c === c.c + 1 && x.kind === c.kind; });
+  if (c.kind !== 'quo' && right != null && empty(right)) return { sel: right, ltr: true };
+  const later = m.order.slice(m.order.indexOf(sel) + 1).filter(empty);
+  // 왼쪽부터 다 썼으면 비워 둔 맨 앞 칸으로 되돌아가지 않고 다음 줄로 간다
+  const next = ltr ? later.find((i) => m.cells[i].r !== c.r) : later[0];
+  return next == null ? { sel, ltr } : { sel: next, ltr: false };
+}
+
 // ---------- 채점과 실수 유형 ----------
 export const MISTAKES = {
   carry: ['받아올림', '받아올린 수를 다시 봐요.', '아래 자리에서 올라온 수를 더했나요?'],
