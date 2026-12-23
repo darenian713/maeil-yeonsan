@@ -3,7 +3,7 @@ import { $, $$, esc, math, app, mem } from './ui.js';
 import { byId } from './stages.js';
 import { buildModel, emptyVals, nextCell, check, solved, given, textOf, MISTAKES } from './calc.js';
 import { summary, MAX_TRIES } from './practice.js';
-import { boardHtml, openWork } from './board.js';
+import { boardHtml, openWork, playSolution } from './board.js';
 import { stamp } from './records.js';
 
 const ROLE = { focus: '한 번 더 연습', review: '오답 복습' };
@@ -82,7 +82,9 @@ export function solve(day, cb) {
     const [name, msg] = MISTAKES[res.type];
     if (it.n >= MAX_TRIES) {
       it.v = vals; it.g = given(m, vals); finish('fail');
-      say(`<b>정답 풀이를 천천히 살펴봐요.</b><p>${it.role === 'review' ? '이 문제는 오답 노트에 그대로 남아 있어요.' : '이 문제는 오답 노트에 넣었어요.'} ${!cb.daily || cb.daily(it) ? '내일 비슷한 문제로 다시 만나요.' : '오답 노트에서 다시 풀 수 있어요.'}</p><button class="btn main" id="next">${day.items.some((x) => !x.st) ? '다음 문제' : '결과 보기'}</button>`);
+      say(`<b>정답 풀이를 천천히 살펴봐요.</b><p class="cap" id="cap"></p><p class="soft">${it.role === 'review' ? '이 문제는 오답 노트에 그대로 남아 있어요.' : '이 문제는 오답 노트에 넣었어요.'} ${!cb.daily || cb.daily(it) ? '내일 비슷한 문제로 다시 만나요.' : '오답 노트에서 다시 풀 수 있어요.'}</p><div class="row" style="justify-content:flex-start"><button class="btn main" id="next">${day.items.some((x) => !x.st) ? '다음 문제' : '결과 보기'}</button><button class="btn" id="again">처음부터 다시</button></div>`);
+      const play = () => playSolution($('#bd'), $('#cap'), it.p);
+      $('#again').onclick = play; play();
       $('#next').onclick = () => solve(day, cb); $('#next').focus();
       return;
     }
@@ -93,7 +95,7 @@ export function solve(day, cb) {
     say(`<b>${res.quick ? '답이 달라요.' : msg}</b><p>${it.n >= 2 || res.quick ? res.hint : m.type !== 'answer' ? '빨간 칸을 고쳐요.' : '다시 풀어 봐요.'}</p><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`, 'no');
   }
   $$('.pad button').forEach((b) => { b.onclick = () => press(b.dataset.k); });
-  document.onkeydown = (e) => { if (e.ctrlKey || e.metaKey || $('dialog')) return; if (/^[\d.]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') step(e.key === 'ArrowRight' ? 1 : -1); else if (e.key === 'Enter' && e.target.id !== 'next') { e.preventDefault(); press('ok'); } };
+  document.onkeydown = (e) => { if (e.ctrlKey || e.metaKey || $('dialog')) return; if (/^[\d.]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') step(e.key === 'ArrowRight' ? 1 : -1); else if (e.key === 'Enter' && !['next', 'again'].includes(e.target.id)) { e.preventDefault(); press('ok'); } };
   $('#exit').onclick = () => { clock(); keep(); document.onkeydown = null; cb.exit(); };
   if ($('#quick')) $('#quick').onclick = () => { quick = true; sel = m.order.find((i) => (m.fields || m.cells)[i].fin); say('<b>답 칸만 채우고 확인을 눌러요.</b><p>틀리면 칸에 차례로 풀어요.</p>'); draw(); };
   memo($('#memo'));

@@ -139,3 +139,18 @@ test('오답 노트에서 다시 풀기: 못 푼 문제만, 같은 계산으로,
   const notes = Array.from({ length: 13 }, (_, i) => ({ id: `2027-02-10-${31 + i}`, date: '2027-02-10', p: { s: i % 2 ? 's27' : 's6', op: '×', a: 1, b: 1 }, fixed: i === 1 ? '2027-02-10' : '' })), d = makeRetry({ date: '2027-02-10', notes, salt: '|a' });
   assert.equal(d.items.length, 10); assert.deepEqual(d.items.slice(0, 2).map((x) => [x.from, x.p.s, x.role]), [['2027-02-10-31', 's6', 'review'], ['2027-02-10-33', 's6', 'review']]);
 });
+
+test('정답 풀이: 모든 칸이 순서대로 한 번씩 나오고, 말 속의 계산이 맞다', async () => {
+  const { stepsOf, reduce } = await import('../js/steps.js');
+  assert.deepEqual(reduce('24 − 3 × (2 + 4)'), ['24 − 3 × 6', '24 − 18', '6']);
+  const ops = { '+': (a, b) => a + b, '−': (a, b) => a - b, '×': (a, b) => a * b, '÷': (a, b) => a / b };
+  for (const s of ready) { const rng = rngOf(`st${s}`); for (let k = 0; k < 400; k++) {
+    const p = makeProblem(s, rng), m = buildModel(p), st = stepsOf(m, p), v = solved(m), cells = st.flatMap((x) => x.cells);
+    assert.deepEqual([...cells].sort((a, b) => a - b), m.type === 'answer' ? [0] : v.map((x, i) => (x === '' ? -1 : i)).filter((i) => i >= 0), `${s} ${JSON.stringify(p)}`);
+    for (const x of st) {
+      assert.ok(x.say && !/undefined|NaN|null|Infinity/.test(x.say + (x.line || '')), `${s} ${x.say}`);
+      const eq = /(\d+(?: [+−×÷] \d+)+) = (\d+)/.exec(x.say); if (eq) { const t = eq[1].split(' ').map((c) => (/\d/.test(c) ? Number(c) : c)); let r = t[0]; for (let i = 1; i < t.length; i += 2) r = ops[t[i]](r, t[i + 1]); assert.equal(r, Number(eq[2]), x.say); }
+    }
+    if (p.op === '=') assert.equal(reduce(p.text).at(-1), p.ans);
+  } }
+});
