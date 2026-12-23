@@ -133,3 +133,9 @@ test('분수 칸: 분모부터 쓰고, 다 쓰면 넘어간다', () => {
   const c = M({ s: 's19', op: '통', a: [0, 1, 4], b: [0, 3, 8] }); // 8도 32도 쓸 수 있다
   assert.deepEqual(['8', '3', '32'].map((x) => c.full(1, ['', x, '', ''])), [true, false, true]); assert.deepEqual(['2', '8'].map((x) => c.full(0, [x, '8', '', ''])), [true, true]); assert.equal(c.full(2, ['8', '32', '1', '32']), false); assert.equal(c.full(2, ['8', '32', '12', '32']), true);
 });
+
+test('오답 노트에서 다시 풀기: 못 푼 문제만, 같은 계산으로, 열 개까지', async () => {
+  const { makeRetry } = await import('../js/practice.js');
+  const notes = Array.from({ length: 13 }, (_, i) => ({ id: `2027-02-10-${31 + i}`, date: '2027-02-10', p: { s: i % 2 ? 's27' : 's6', op: '×', a: 1, b: 1 }, fixed: i === 1 ? '2027-02-10' : '' })), d = makeRetry({ date: '2027-02-10', notes, salt: '|a' });
+  assert.equal(d.items.length, 10); assert.deepEqual(d.items.slice(0, 2).map((x) => [x.from, x.p.s, x.role]), [['2027-02-10-31', 's6', 'review'], ['2027-02-10-33', 's6', 'review']]);
+});

@@ -1,7 +1,7 @@
 import { api, say, isDemo } from './api.js';
 import { STAGES, byId, today } from './stages.js';
 import { $, $$, esc, math, app, mem, toast, gate, rod } from './ui.js';
-import { makeDay, summary, countOf } from './practice.js';
+import { makeDay, makeRetry, summary } from './practice.js';
 import { calendar, notebook } from './records.js';
 import { solve, result } from './solve.js';
 import { textOf } from './calc.js';
@@ -136,7 +136,7 @@ function start() {
   if (!DAY) DAY = newDay();
   keepDay();
   const more = 'extra' in ME ? choose : null;
-  if (summary(DAY).done) { result(DAY, { exit: home, more }); return; }
+  if (summary(DAY).done) { result(DAY, { exit: home, book: notes, more }); return; }
   solve(DAY, {
     change: keepDay,
     exit: () => { queue(); send(); home(); },
@@ -156,9 +156,9 @@ function start() {
       if (!r.done && (r.score + r.fixed + r.failed) % 5 === 0) send();
     },
     done: async () => {
-      result(DAY, { exit: home, more, fresh: true });
+      result(DAY, { exit: home, book: notes, more, fresh: true });
       const ok = await send();
-      if (!ok && $('.res')) result(DAY, { exit: home, more, note: '아직 보내지 못했어요. 이 화면을 켜 두면 저절로 다시 보내요.' });
+      if (!ok && $('.res')) result(DAY, { exit: home, book: notes, more, note: '아직 보내지 못했어요. 이 화면을 켜 두면 저절로 다시 보내요.' });
     },
   });
 }
@@ -186,23 +186,23 @@ function choose() {
   scrollTo(0, y);
 }
 function playMore() {
-  const day = MORE, before = (ME.extra?.[day.date] || 0) - answered(day), keep = () => mem.set('more', day), keeps = (it) => ME.open.includes(it.p.s);
+  const day = MORE, before = (ME.extra?.[day.date] || 0) - answered(day), keep = () => mem.set('more', day);
   keep();
   solve(day, {
-    keeps, change: keep, exit: () => { send(); home(); },
+    daily: (it) => ME.open.includes(it.p.s), change: keep, exit: () => { send(); home(); },
     judged: (it) => {
-      // 담임이 고른 범위 안의 계산만 오답 노트에 넣는다. 그래야 다음 날 복습 문제로 다시 나온다
       const last = Math.max(30, ...ME.notes.filter((n) => n.date === day.date).map((n) => Number(n.id.slice(-2)))), fresh = [];
-      if (it.st === 'fail' && keeps(it) && last < 99) { fresh.push({ id: `${day.date}-${last + 1}`, date: day.date, p: it.p, v: it.v, g: it.g, m: it.m, fixed: '', rv: 0 }); ME.notes = [...ME.notes, ...fresh]; }
+      const old = it.role === 'review' && ME.notes.find((x) => x.id === it.from);
+      if (old) { old.rv = (old.rv || 0) + 1; if (it.st !== 'fail') old.fixed = day.date; fresh.push(old); } else if (it.st === 'fail' && last < 99) { fresh.push({ id: `${day.date}-${last + 1}`, date: day.date, p: it.p, v: it.v, g: it.g, m: it.m, fixed: '', rv: 0 }); ME.notes = [...ME.notes, ...fresh]; }
       ME.extra = { ...ME.extra, [day.date]: Math.max(0, before) + answered(day) };
       keep(); mem.set('me', ME);
       const q = mem.get('out', {}), k = `${keyOf()}:${day.date}:${day.id}`;
-      q[k] = { owner: keyOf(), more: { id: day.id, date: day.date, ms: day.ms, items: day.items.filter((x) => x.st).map(({ p, st, m }) => ({ p, st, m })) }, notes: [...(q[k]?.notes || []), ...fresh] };
+      q[k] = { owner: keyOf(), more: { id: day.id, date: day.date, ms: day.ms, items: day.items.filter((x) => x.st).map(({ p, st, m }) => ({ p, st, m })) }, notes: [...(q[k]?.notes || []).filter((x) => !fresh.some((y) => y.id === x.id)), ...fresh] };
       mem.set('out', q);
     },
     done: async () => {
       MORE = null; mem.set('more', null);
-      const show = (note) => result(day, { exit: home, more: choose, extra: true, note });
+      const show = (note) => result(day, { exit: home, book: notes, more: choose, extra: true, note });
       show(''); if (!await send() && $('.res')) show('아직 보내지 못했어요. 이 화면을 켜 두면 저절로 다시 보내요.');
     },
   });
@@ -217,8 +217,11 @@ function bindBar() {
 const openNotes = () => ME.notes.filter((n) => !n.fixed).length;
 function notes() {
   document.onkeydown = null;
-  app().innerHTML = `${bar('notes', openNotes())}<main class="work"><div class="head"><div><h1>오답 노트</h1><p class="soft">세 번 안에 못 맞힌 문제예요. 다음 날 비슷한 문제가 나오고, 맞히면 해결돼요.</p></div></div><div id="nb" class="nb"></div></main>`;
+  // 다시 풀기도 더 풀기처럼 오늘 문제를 마친 뒤에 연다
+  const retry = 'extra' in ME && openNotes() > 0 && DAY && summary(DAY).done;
+  app().innerHTML = `${bar('notes', openNotes())}<main class="work"><div class="head"><div><h1>오답 노트</h1><p class="soft">세 번 안에 못 맞힌 문제예요. 다음 날 비슷한 문제가 나오고, 맞히면 해결돼요.</p></div>${retry ? `<button class="btn main" id="retry">비슷한 문제 다시 풀기 (${Math.min(10, openNotes())}문제)</button>` : ''}</div><div id="nb" class="nb"></div></main>`;
   bindBar(); notebook($('#nb'), ME.notes); scrollTo(0, 0);
+  if (retry) $('#retry').onclick = () => { const id = Date.now().toString(36); MORE = { ...makeRetry({ date: today(), notes: ME.notes, salt: `|${keyOf()}|${id}` }), id, key: keyOf() }; playMore(); };
 }
 function home() {
   document.onkeydown = null;

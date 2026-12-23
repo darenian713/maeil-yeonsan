@@ -23,6 +23,11 @@ export function makeDay({ date, classId, no, open, more = [], count, notes = [],
   const mixed = shuffle(items, rng);
   return { date, stage: mixed[0].p.s, items: mixed, ms: 0 };
 }
+/** 오답 노트에서 다시 풀기: 아직 못 푼 문제마다 비슷한 문제 하나씩, 오래된 것부터 열 개까지 */
+export function makeRetry({ date, notes, salt }) {
+  const rng = rngOf(`${date}${salt}`), items = notes.filter((n) => !n.fixed && byId[n.p.s]).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, 10).map((n) => ({ p: makeProblem(n.p.s, rng), role: 'review', from: n.id, st: '', n: 0, m: [] }));
+  return { date, stage: items[0]?.p.s, items, ms: 0 };
+}
 /** 계산별 기록 {s4: [푼 문제, 한 번에 맞힘, {실수: 문제 수}]}. Code.gs의 byType_와 같은 규칙 */
 export function byType(items) {
   const t = {};
