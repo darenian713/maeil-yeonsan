@@ -223,6 +223,11 @@ function notes() {
   bindBar(); notebook($('#nb'), ME.notes); scrollTo(0, 0);
   if (retry) $('#retry').onclick = () => { const id = Date.now().toString(36); MORE = { ...makeRetry({ date: today(), notes: ME.notes, salt: `|${keyOf()}|${id}` }), id, key: keyOf() }; playMore(); };
 }
+/** 달력에서 누른 날의 기록. 오늘 것은 이 태블릿에 있는 기록을 먼저 쓴다 */
+async function dayLog(date) {
+  const mine = DAY?.date === date ? DAY.items.filter((x) => x.st) : null;
+  try { const r = await api('dayLog', { token: mem.get('token'), date }); return { items: mine || r.items, more: r.more }; } catch { return { items: mine || [], more: [], failed: '기록을 다 불러오지 못했어요. 잠시 뒤에 다시 열어 보세요.' }; }
+}
 function home() {
   document.onkeydown = null;
   const me = ME;
@@ -234,7 +239,7 @@ function home() {
   app().innerHTML = `${bar('home', openNotes())}<main class="home"><section class="hero" style="--c:var(--${s.op})"><h1>${esc(me.name)}, 안녕!</h1><h2>${r.done ? `오늘 문제를 다 풀었어요${plus ? `. 더 푼 문제 ${plus}개` : ''}` : `오늘은 ${r.total}문제`}</h2>${sum(textOf(next.p))}
     ${left ? `<button class="btn" id="left">더 풀던 문제 이어서 (${answered(left)} / ${left.items.length})</button>` : ''}${can ? `<button class="btn ${left ? 'line' : ''}" id="more">${left ? '다른 계산 고르기' : '더 풀기'}</button>` : ''}<button class="btn ${can ? 'line' : ''}" id="go">${label}</button></section>
   <section class="way"><div id="cal"></div><div><h2>요즘 나오는 계산</h2><ul class="kinds">${me.open.map((id) => `<li>${rod(byId[id])}${esc(byId[id].name)}</li>`).join('')}</ul></div></section></main>`;
-  bindBar(); calendar($('#cal'), me.days, me.extra); $('#go').onclick = start;
+  bindBar(); calendar($('#cal'), me.days, me.extra, dayLog, me.notes); $('#go').onclick = start;
   if (left) $('#left').onclick = playMore;
   if (can) $('#more').onclick = choose; scrollTo(0, 0);
 }

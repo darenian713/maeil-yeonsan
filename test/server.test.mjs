@@ -203,3 +203,18 @@ test('단원평가와 메모: 교사만 읽고 쓰고, 고치고 지울 수 있�
   assert.deepEqual(T({ action: 'deleteTest', id: 'abcd1' }).tests.map((x) => x.id), ['abcd2']); assert.deepEqual(T({ action: 'deleteTest', id: 'abcd1' }).tests.length, 1);
   assert.deepEqual(T({ action: 'deleteMemo', no: 5, id: 'memo1' }).memos, []); assert.equal(T({ action: 'record', no: 6 }).memos.length, 1); assert.equal(T({ action: 'getClass' }).tests.length, 1);
 });
+
+test('달력에서 하루 기록 보기: 자기 것만, 문제별 결과와 더 푼 묶음까지', async () => {
+  const { makeDay, byType } = await import('../js/practice.js'), { addTypes } = await import('../js/records.js');
+  const w = ready(), token = w.post({ action: 'login', classId: '4-1', no: 5, pin: w.pin }).token, six = w.post({ action: 'saveStudent', teacher: w.teacher, no: 6, name: '라마바' }), t6 = w.post({ action: 'login', classId: '4-1', no: 6, pin: six.pin }).token;
+  const date = '2027-02-10', day = { ...makeDay({ date, classId: '4-1', no: 5, open: ['s6', 's9'], count: 5 }), ms: 60000 };
+  day.items.forEach((x, i) => { x.st = i === 0 ? 'fail' : i === 1 ? 'fixed' : 'ok'; if (i < 2) x.m = ['carry']; if (!i) x.v = ['1']; });
+  w.post({ action: 'save', token, day, notes: [] }); w.post({ action: 'saveMore', token, more: { id: 'abcd1', date, items: day.items.slice(0, 3), ms: 1 }, notes: [] });
+  const r = w.post({ action: 'dayLog', token, date });
+  assert.deepEqual(r.items.map((x) => x.st), ['fail', 'fixed', 'ok', 'ok', 'ok']); assert.deepEqual(r.items[0], { p: JSON.parse(JSON.stringify(day.items[0].p)), st: 'fail', m: ['carry'], v: ['1'] });
+  assert.deepEqual(r.more, [{ n: 3, ok: 1, t: byType(day.items.slice(0, 3)) }]);
+  assert.deepEqual(w.post({ action: 'dayLog', token: t6, no: 5, date }), { ok: true, items: [], more: [] }); // 다른 학생 번호를 넣어도 자기 것만
+  assert.deepEqual(w.post({ action: 'dayLog', teacher: w.teacher, no: 5, date }), r);
+  assert.equal(w.post({ action: 'dayLog', token: 'x', date }).error, 'unauthorized'); assert.equal(w.post({ action: 'dayLog', teacher: 'x', no: 5, date }).error, 'unauthorized'); assert.equal(w.post({ action: 'dayLog', token, date: 'x' }).error, 'bad_input');
+  assert.deepEqual(addTypes([{ s6: [2, 1, { carry: 1 }] }, { s6: [3, 3, {}], s9: [1, 0, { carry: 1 }] }]), { s6: [5, 4, { carry: 1 }], s9: [1, 0, { carry: 1 }] });
+});

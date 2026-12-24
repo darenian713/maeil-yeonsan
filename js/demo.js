@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { recommended, openIds, moreIds, byId, today } from './stages.js';
 import { makeDay, summary, byType, countOf } from './practice.js';
 import { buildModel, solved, given, check, rngOf } from './calc.js';
-const KEY = 'my:demo6';
+const KEY = 'my:demo7';
 const NAMES = '김하늘 이도윤 박서아 최지호 정유나 강민재 조은서 윤시우 장하린 임준서 한소율 오건우 서지안 신태오 권나은 황이안 안채원 송우진 류다인 전하준 홍세아 고은찬'.split(' ');
 // 약한 계산을 가진 학생 (번호: 계산)
 const SPOT = { 2: 's6', 5: 's11', 9: 's9', 12: 's6', 14: 's2', 17: 's13', 21: 's8' };
@@ -19,7 +19,7 @@ const seed = () => ({
 let mem = null;
 /** 지난 4주의 지어낸 기록: 도장과 오답 노트가 비어 보이지 않게 */
 function past(st) {
-  const rng = rngOf(`past${st.no}`), days = [], notes = [], open = openIds(recommended(4), st.over);
+  const rng = rngOf(`past${st.no}`), days = [], notes = [], logs = {}, open = openIds(recommended(4), st.over);
   for (let back = 28; back > 0; back--) {
     const d = new Date(); d.setDate(d.getDate() - back);
     if ([0, 6].includes(d.getDay()) || rng() < 0.15) continue;
@@ -30,12 +30,12 @@ function past(st) {
       if (rng() < (weak ? 0.3 : great ? 1 : 0.92)) { it.st = 'ok'; continue; }
       const m = buildModel(it.p); let v = solved(m);
       if (m.type === 'answer') v = String(Number(v) + 1); else if (m.type === 'form') { const i = Math.floor(rng() * v.length); v = v.map((x, k) => (k === i ? String(Number(x) + 1) : x)); } else { v = [...v]; const i = m.order[Math.floor(rng() * Math.min(3, m.order.length))]; v[i] = String((Number(v[i] || 0) + 1 + Math.floor(rng() * 7)) % 10); if (m.cells[i].ok.includes(v[i])) v[i] = String((Number(v[i]) + 1) % 10); }
-      it.m = [check(m, v).type]; it.st = 'fixed';
-      if (notes.length < 5 && !notes.some((n) => n.date === date) && rng() < 0.5) { it.st = 'fail'; notes.push({ id: `${date}-01`, date, p: it.p, v, g: given(m, v), m: it.m, fixed: notes.length % 2 && days.length > 3 ? today(new Date(d.getTime() + 864e5)) : '', rv: notes.length % 2 }); }
+      it.m = [check(m, v).type]; it.st = 'fixed'; const slip = v;
+      if (notes.length < 5 && !notes.some((n) => n.date === date) && rng() < 0.5) { it.st = 'fail'; it.v = slip; notes.push({ id: `${date}-01`, date, p: it.p, v, g: given(m, v), m: it.m, fixed: notes.length % 2 && days.length > 3 ? today(new Date(d.getTime() + 864e5)) : '', rv: notes.length % 2 }); }
     }
-    days.push({ ...summary(day), t: byType(day.items) });
+    days.push({ ...summary(day), t: byType(day.items) }); logs[date] = day.items.map(({ p, st: s, m, v }) => ({ p, st: s, m, v }));
   }
-  return { days, notes, works: {} };
+  return { days, notes, logs, works: {} };
 }
 const load = () => { if (!mem) { try { mem = JSON.parse(localStorage.getItem(KEY)); } catch { /* 저장소를 못 쓰면 메모리만 */ } mem ||= seed(); mem.rec ||= {}; } return mem; };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch { /* 메모리만 */ } };
@@ -71,6 +71,7 @@ export function demo(req) {
     const r = rec(db, st), sm = { ...summary(req.day), t: byType(req.day.items) };
     r.works = { [req.day.date]: req.day };
     for (const n of req.notes || []) r.notes = [...r.notes.filter((x) => x.id !== n.id), n];
+    r.logs[req.day.date] = req.day.items.filter((x) => x.st);
     if (sm.done) r.days = [...r.days.filter((d) => d.date !== sm.date), sm];
     save();
     return { ok: true, me: me(st) };
@@ -79,10 +80,16 @@ export function demo(req) {
     const st = db.students.find((s) => `demo.${s.no}` === req.token && s.active);
     if (!st) return no('unauthorized');
     const r = rec(db, st);
-    (r.more ||= {})[req.more.id] = { date: req.more.date, n: req.more.items.length, t: byType(req.more.items) };
+    (r.more ||= {})[req.more.id] = { date: req.more.date, n: req.more.items.length, ok: req.more.items.filter((x) => x.st === 'ok').length, t: byType(req.more.items) };
     for (const n of req.notes || []) r.notes = [...r.notes.filter((x) => x.id !== n.id), n];
     save();
     return { ok: true, me: me(st) };
+  }
+  if (a === 'dayLog') {
+    const st = db.students.find((s) => (req.teacher === 'demo.teacher' ? s.no === req.no : `demo.${s.no}` === req.token && s.active));
+    if (!st) return no('unauthorized');
+    const r = rec(db, st);
+    return { ok: true, items: r.logs[req.date] || [], more: Object.values(r.more || {}).filter((m) => m.date === req.date).map(({ n, ok, t }) => ({ n, ok, t })) };
   }
   if (a === 'classes') return { ok: true, classes: [{ id: db.cls.id, name: db.cls.name }] };
   if (a === 'teacherLogin') {

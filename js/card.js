@@ -3,6 +3,7 @@ import { STAGES, byId, today } from './stages.js';
 import { $, $$, esc, app, rod, took, toast } from './ui.js';
 import { calendar, notebook } from './records.js';
 import { MISTAKES } from './calc.js';
+import { say } from './api.js';
 import { recent, remedy } from './practice.js';
 
 export const md = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
@@ -134,7 +135,7 @@ export function bindCard(T, k, { call, draw, open, settings, newTest }) {
   $('#c-back').onclick = () => { T.card = null; draw(); save(); };
   $$('[data-go]').forEach((b) => { b.onclick = () => open(Number(b.dataset.go)); });
   $('#c-set').onclick = () => settings(k); $('#c-test').onclick = newTest;
-  calendar($('#c-cal'), T.rec.days, T.rec.extra); notebook($('#c-nb'), T.rec.notes, { teacher: true });
+  calendar($('#c-cal'), T.rec.days, T.rec.extra, (date) => call('dayLog', { no: k.no, date }).catch((e) => ({ items: [], more: [], failed: say(e) })), T.rec.notes); notebook($('#c-nb'), T.rec.notes, { teacher: true });
   if ($('#c-chart')) scoreChart($('#c-chart'), pointsOf(T.tests, T.kids, k.no), k.name);
   $$('[data-one]').forEach((i) => {
     i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); i.blur(); } };

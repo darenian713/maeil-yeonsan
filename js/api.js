@@ -7,7 +7,7 @@ export class ApiError extends Error { constructor(code, data) { super(code); thi
 /** 요청이 어느 반 것인지: 반 코드 앞 두 자리, 반 이름, 로그인 토큰의 맨 앞 */
 export const classOf = (q) => (q.code ? `${q.code[0]}-${q.code[1]}` : q.classId || String(q.token || q.teacher || '').split('.')[0]);
 // 두 번 보내도 결과가 같은 요청만 저절로 다시 보낸다 (새 비밀번호를 만드는 요청은 빼 둔다)
-const AGAIN = new Set(['classInfo', 'login', 'me', 'save', 'saveMore', 'teacherLogin', 'getClass', 'record', 'saveStages', 'saveTest', 'deleteTest', 'saveMemo', 'deleteMemo']);
+const AGAIN = new Set(['classInfo', 'login', 'me', 'save', 'saveMore', 'teacherLogin', 'getClass', 'record', 'dayLog', 'saveStages', 'saveTest', 'deleteTest', 'saveMemo', 'deleteMemo']);
 const TRIES = 4;
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 /** 몰렸을 때 다 같이 다시 보내지 않게 조금씩 다르게 기다린다: 약 1~2초, 2~4초, 4~8초 */

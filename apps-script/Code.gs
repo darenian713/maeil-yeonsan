@@ -5,7 +5,7 @@
  * 문제는 앱(js/stages.js, js/calc.js)에 모두 들어 있고, 여기에는 담임이 고른 범위만 저장한다.
  * 비밀번호는 그대로 저장하지 않고, 스크립트 속성의 비밀값(SECRET)으로 변환해 저장한다.
  */
-const VERSION = 6; // js/config.js의 SERVER_VERSION과 같아야 한다
+const VERSION = 7; // js/config.js의 SERVER_VERSION과 같아야 한다
 const TZ = 'Asia/Seoul', MAX_FAILS = 5, LOCK_SEC = 600, TEACHER_HOURS = 12, KEEP_DAYS = 30;
 const CLASS_HEAD = ['반', '이름', '학년', '반 코드', '(쓰지 않음)', '교사 비밀번호(변환)', '하루 문제 수', '고른 계산'];
 const DAY_HEAD = ['id', '날짜', '번호', '첫 문제', '한 번에 맞힘', '문제 수', '고쳐서 맞힘', '오답', '(쓰지 않음)', '(쓰지 않음)', '걸린 시간(초)', '완료', '문제별 기록', '로그인(초)', '가장 느린 저장(초)', '계산별 기록'];
@@ -97,6 +97,11 @@ function handle_(q) {
       if (res.ok) res.me = me_(r.c, r.st);
       return res;
     }
+    case 'dayLog': {
+      if (q.teacher) break; // 교사는 아래에서 확인한다
+      const r = byToken_(q.token);
+      return r ? dayLog_(r.c, r.st.no, q.date) : no_('unauthorized');
+    }
     case 'teacherLogin': return teacherLogin_(q);
   }
   const c = teacherClass_(q.teacher);
@@ -104,6 +109,7 @@ function handle_(q) {
   switch (q.action) {
     case 'getClass': return { ok: true, version: VERSION, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), tests: tests_(), times: times_(c), speed: speed_(c), stats: stats_(c), extra: more_().filter(function (m) { return m.date === day_(); }).reduce(function (o, m) { o[m.no] = (o[m.no] || 0) + m.n; return o; }, {}) };
     case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)), extra: extraOf_(Number(q.no)), memos: memos_(Number(q.no)) };
+    case 'dayLog': return dayLog_(c, Number(q.no), q.date);
     case 'saveTest': return locked_(function () { return saveTest_(q.test || {}); });
     case 'deleteTest': return locked_(function () { remove_(tab_('단원평가', TEST_HEAD), String(q.id)); return { ok: true, tests: tests_() }; });
     case 'saveMemo': return locked_(function () { return saveMemo_(c, Number(q.no), q.memo || {}); });
@@ -284,10 +290,18 @@ function speed_(c) {
 function times_(c) { const t = day_(), o = {}; days_(c).forEach(function (d) { if (d.done && d.date === t) o[d.no] = Math.round(d.ms / 1000); }); return o; }
 /** 더 푼 묶음들 */
 function more_() {
-  return read_(tab_('더풀기', MORE_HEAD), 7).map(function (r) { return { date: String(r[1]), no: Number(r[2]), n: Number(r[3]), t: r[6] }; });
+  return read_(tab_('더풀기', MORE_HEAD), 7).map(function (r) { return { date: String(r[1]), no: Number(r[2]), n: Number(r[3]), ok: Number(r[4]), t: r[6] }; });
 }
 /** 날마다 더 푼 문제 수 {'2027-02-10': 10} */
 function extraOf_(no) { const o = {}; more_().forEach(function (m) { if (m.no === no) o[m.date] = (o[m.date] || 0) + m.n; }); return o; }
+/** 달력에서 누른 날 하루의 문제별 기록과 더 푼 묶음 */
+function dayLog_(c, no, date) {
+  if (!DATE.test(date)) return no_('bad_input');
+  const d = days_(c).filter(function (x) { return x.no === no && x.date === date; })[0];
+  const body = d ? parse_(tab_('하루기록', DAY_HEAD).getRange(d.row, 13).getValues()[0][0]) : {};
+  return { ok: true, items: (body.items || []).filter(function (x) { return x.st && x.p; }).map(function (x) { return { p: x.p, st: x.st, m: x.m || [], v: x.v }; }),
+    more: more_().filter(function (m) { return m.no === no && m.date === date; }).map(function (m) { return { n: m.n, ok: m.ok, t: parse_(m.t) }; }) };
+}
 function sec_(ms) { const n = Number(ms); return n > 0 && n < 6e5 ? Math.round(n / 100) / 10 : ''; }
 function daysOf_(c, no) { return days_(c).filter(function (d) { return d.no === no && d.done; }); }
 function notesOf_(c, no) {
