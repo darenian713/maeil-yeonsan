@@ -191,7 +191,7 @@ test('더 풀기: 하루 기록은 그대로 두고, 더 푼 수와 계산별 �
 
 test('단원평가와 메모: 교사만 읽고 쓰고, 고치고 지울 수 있고, 학생에게는 가지 않는다', () => {
   const w = ready(), T = (o) => w.post({ teacher: w.teacher, ...o }), t = { id: 'abcd1', date: '2027-02-09', name: '3단원 곱셈과 나눗셈', max: 100, scores: { 5: 85, 6: 40.5, 7: 101, 8: -1, 0: 3, x: 3, 9: '' } };
-  assert.deepEqual(T({ action: 'saveTest', test: t }).tests, [{ ...t, scores: { 5: 85, 6: 40.5 } }]);
+  assert.deepEqual(T({ action: 'saveTest', test: t }).tests, [{ ...t, scores: { 5: 85, 6: 40.5 }, seq: 0, unit: '' }]);
   assert.deepEqual(T({ action: 'saveTest', test: { ...t, scores: { 5: 90 } } }).tests[0].scores, { 5: 90 }); T({ action: 'saveTest', test: { ...t, id: 'abcd2', name: '4단원' } });
   for (const bad of [{ id: '../x' }, { date: 'x' }, { name: ' ' }, { max: 0 }]) assert.equal(T({ action: 'saveTest', test: { ...t, ...bad } }).error, 'bad_input');
   T({ action: 'saveStudent', no: 6, name: '라마바' });
@@ -243,4 +243,17 @@ test('기록이 많이 쌓이면 지난달부터만 읽고, 앞의 기록과 못
   const g = w.post({ action: 'getClass', teacher: w.teacher }); assert.deepEqual(g.done, [5]); assert.deepEqual(g.times, { 5: 9 }); assert.deepEqual(g.extra, { 5: 5 }); assert.equal(g.stats[15].length, 56); assert.equal(g.stats[5].length, 58); assert.equal(g.speed.n, 1);
   const r = w.post({ action: 'record', teacher: w.teacher, no: 15 }); assert.equal(r.since, me.since); assert.equal(w.post({ action: 'history', teacher: w.teacher, no: 15 }).days.length, 400);
   assert.equal(w.post({ action: 'dayLog', token, date: iso(390) }).items.length, 5); assert.deepEqual(w.post({ action: 'dayLog', token, date: iso(390) }).more, [{ n: 3, ok: 2, t: JSON.parse(t) }]); assert.equal(w.post({ action: 'history', token: 'x' }).error, 'unauthorized');
+});
+
+test('단원평가: 날짜 없이, 맞은 개수로 넣고, 정한 순서를 지킨다', async () => {
+  const { inOrder, shown, pointsOf } = await import('../js/card.js'), w = ready(), id = (d) => Date.parse(d).toString(36), post = (o) => w.post({ teacher: w.teacher, ...o });
+  const save = (t) => post({ action: 'saveTest', test: { max: 100, scores: { 5: 80 }, date: '', ...t } }), names = (r) => inOrder(r.tests).map((t) => t.name).join('');
+  w.master.insertSheet('단원평가').rows.push(['id', '날짜', '평가', '만점', '점수(번호: 점수)'], ['old00', '2027-01-20', 'ㄴ', 100, '{"5":70}']); // 칸이 다섯 개이던 예전 시트
+  save({ id: id('2027-01-10'), name: 'ㄱ' }); let r = save({ id: id('2027-02-01'), name: 'ㄷ', max: 20, unit: 'count', scores: { 5: 15 } });
+  assert.equal(names(r), 'ㄱㄴㄷ'); assert.equal(w.master.getSheetByName('단원평가').rows[0][6], '방식');
+  const c = r.tests.find((t) => t.name === 'ㄷ'); assert.equal(c.unit, 'count'); assert.equal(c.date, ''); assert.deepEqual(c.scores, { 5: 15 }); assert.equal(shown(c, 15), 75); assert.equal(shown({ unit: 'count', max: 12 }, 7), 58.3); assert.equal(shown({ max: 50 }, 40), 40);
+  const p = pointsOf(r.tests, [{ no: 5, active: true }], 5)[2]; assert.equal(p.me, 75); assert.equal(p.score, 75); assert.equal(p.avgScore, 75);
+  r = post({ action: 'orderTests', ids: [c.id, 'old00', id('2027-01-10')] }); assert.equal(names(r), 'ㄷㄴㄱ');
+  assert.equal(names(save({ ...c, scores: { 5: 16 } })), 'ㄷㄴㄱ'); assert.equal(names(save({ id: id('2026-01-01'), name: 'ㄹ' })), 'ㄷㄴㄱㄹ'); // 고쳐도 그대로, 새것은 맨 뒤
+  assert.equal(save({ id: 'abcd', name: 'x', date: '2월' }).error, 'bad_input'); assert.equal(w.post({ action: 'orderTests', ids: [] }).error, 'unauthorized');
 });

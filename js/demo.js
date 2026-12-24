@@ -117,6 +117,7 @@ export function demo(req) {
     const st = db.students.find((s) => s.no === req.no);
     return st ? { ok: true, days: rec(db, st).days, notes: rec(db, st).notes, extra: extraOf(rec(db, st)), memos: db.memos[st.no] || [] } : no('not_found');
   }
+  if (a === 'orderTests') { db.tests.forEach((t) => { t.seq = req.ids.indexOf(t.id) + 1; }); save(); return { ok: true, tests: db.tests }; }
   if (a === 'saveTest' || a === 'deleteTest') {
     const id = a === 'saveTest' ? req.test.id : req.id;
     db.tests = [...db.tests.filter((t) => t.id !== id), ...(a === 'saveTest' ? [req.test] : [])]; save();
