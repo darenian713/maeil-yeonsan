@@ -3,11 +3,15 @@ import { CONFIG } from './config.js';
 import { recommended, openIds, moreIds, byId, today } from './stages.js';
 import { makeDay, summary, byType, countOf } from './practice.js';
 import { buildModel, solved, given, check, rngOf } from './calc.js';
-const KEY = 'my:demo5';
+const KEY = 'my:demo6';
 const NAMES = '김하늘 이도윤 박서아 최지호 정유나 강민재 조은서 윤시우 장하린 임준서 한소율 오건우 서지안 신태오 권나은 황이안 안채원 송우진 류다인 전하준 홍세아 고은찬'.split(' ');
 // 약한 계산을 가진 학생 (번호: 계산)
 const SPOT = { 2: 's6', 5: 's11', 9: 's9', 12: 's6', 14: 's2', 17: 's13', 21: 's8' };
+/** 지어낸 단원평가 다섯 번 */
+const someTests = () => { const rng = rngOf('tests'); return [150, 118, 82, 45, 12].map((back, i) => { const d = new Date(); d.setDate(d.getDate() - back); return { id: `demo${i}`, date: today(d), name: `${i + 1}단원 평가`, max: 100,
+  scores: Object.fromEntries(NAMES.map((_, k) => [k + 1, Math.min(100, Math.max(20, Math.round((86 - (SPOT[k + 1] ? 22 : 0) + (i - 2) * ((k % 5) - 2) * 3 + (rng() - 0.5) * 22) / 5) * 5))]).filter(([n]) => !(n === 2 && i === 2))) }; }); };
 const seed = () => ({
+  tests: someTests(), memos: {},
   cls: { id: '4-1', name: '4학년 1반', grade: 4, code: '410204', count: 10, stages: recommended(4) },
   pw: 'yeonsan41',
   students: NAMES.map((name, i) => ({ no: i + 1, name, pin: '1234', active: true, over: i === 19 ? { r2: 'on' } : i === 7 ? { s4: 'more' } : {} })),
@@ -94,13 +98,23 @@ export function demo(req) {
     db.pw = String(req.pw).trim(); save();
     return { ok: true, token: 'demo.teacher' };
   }
-  if (a === 'getClass') return { ok: true, version: CONFIG.SERVER_VERSION, cls: db.cls, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no),
+  if (a === 'getClass') return { ok: true, version: CONFIG.SERVER_VERSION, cls: db.cls, tests: db.tests, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no),
     times: Object.fromEntries(db.students.map((s) => [s.no, rec(db, s).days.find((d) => d.date === today())]).filter(([, d]) => d).map(([n, d]) => [n, Math.round(d.ms / 1000)])),
     stats: Object.fromEntries(db.students.map((s) => [s.no, [...rec(db, s).days, ...Object.values(rec(db, s).more || {})].map(({ date, t }) => ({ date, t }))])),
     extra: Object.fromEntries(db.students.map((s) => [s.no, extraOf(rec(db, s))[today()]])) };
   if (a === 'record') {
     const st = db.students.find((s) => s.no === req.no);
-    return st ? { ok: true, days: rec(db, st).days, notes: rec(db, st).notes, extra: extraOf(rec(db, st)) } : no('not_found');
+    return st ? { ok: true, days: rec(db, st).days, notes: rec(db, st).notes, extra: extraOf(rec(db, st)), memos: db.memos[st.no] || [] } : no('not_found');
+  }
+  if (a === 'saveTest' || a === 'deleteTest') {
+    const id = a === 'saveTest' ? req.test.id : req.id;
+    db.tests = [...db.tests.filter((t) => t.id !== id), ...(a === 'saveTest' ? [req.test] : [])]; save();
+    return { ok: true, tests: db.tests };
+  }
+  if (a === 'saveMemo' || a === 'deleteMemo') {
+    const id = a === 'saveMemo' ? req.memo.id : req.id;
+    db.memos[req.no] = [...(db.memos[req.no] || []).filter((m) => m.id !== id), ...(a === 'saveMemo' ? [req.memo] : [])]; save();
+    return { ok: true, memos: db.memos[req.no] };
   }
   if (a === 'saveStages') {
     db.cls.stages = Object.fromEntries(Object.entries(req.stages).filter(([id, v]) => byId[id]?.ready && v.on));

@@ -5,11 +5,12 @@
  * 문제는 앱(js/stages.js, js/calc.js)에 모두 들어 있고, 여기에는 담임이 고른 범위만 저장한다.
  * 비밀번호는 그대로 저장하지 않고, 스크립트 속성의 비밀값(SECRET)으로 변환해 저장한다.
  */
-const VERSION = 5; // js/config.js의 SERVER_VERSION과 같아야 한다
+const VERSION = 6; // js/config.js의 SERVER_VERSION과 같아야 한다
 const TZ = 'Asia/Seoul', MAX_FAILS = 5, LOCK_SEC = 600, TEACHER_HOURS = 12, KEEP_DAYS = 30;
 const CLASS_HEAD = ['반', '이름', '학년', '반 코드', '(쓰지 않음)', '교사 비밀번호(변환)', '하루 문제 수', '고른 계산'];
 const DAY_HEAD = ['id', '날짜', '번호', '첫 문제', '한 번에 맞힘', '문제 수', '고쳐서 맞힘', '오답', '(쓰지 않음)', '(쓰지 않음)', '걸린 시간(초)', '완료', '문제별 기록', '로그인(초)', '가장 느린 저장(초)', '계산별 기록'];
 const MORE_HEAD = ['id', '날짜', '번호', '푼 문제', '한 번에 맞힘', '걸린 시간(초)', '계산별 기록'];
+const TEST_HEAD = ['id', '날짜', '평가', '만점', '점수(번호: 점수)'], MEMO_HEAD = ['id', '날짜', '번호', '메모']; // 교사만 읽고 쓴다
 const NOTE_HEAD = ['id', '날짜', '번호', '계산', '문제', '입력한 답', '실수', '해결한 날', '복습 횟수', '풀이'];
 const STUDENT_HEAD = ['번호', '이름', '비밀번호(변환)', '사용', '(쓰지 않음)', '학생별 설정'];
 // js/stages.js와 같은 순서. [id, 학년, 지금 쓸 수 있는지]
@@ -101,8 +102,12 @@ function handle_(q) {
   const c = teacherClass_(q.teacher);
   if (!c) return no_('unauthorized');
   switch (q.action) {
-    case 'getClass': return { ok: true, version: VERSION, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), times: times_(c), speed: speed_(c), stats: stats_(c), extra: more_().filter(function (m) { return m.date === day_(); }).reduce(function (o, m) { o[m.no] = (o[m.no] || 0) + m.n; return o; }, {}) };
-    case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)), extra: extraOf_(Number(q.no)) };
+    case 'getClass': return { ok: true, version: VERSION, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), tests: tests_(), times: times_(c), speed: speed_(c), stats: stats_(c), extra: more_().filter(function (m) { return m.date === day_(); }).reduce(function (o, m) { o[m.no] = (o[m.no] || 0) + m.n; return o; }, {}) };
+    case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)), extra: extraOf_(Number(q.no)), memos: memos_(Number(q.no)) };
+    case 'saveTest': return locked_(function () { return saveTest_(q.test || {}); });
+    case 'deleteTest': return locked_(function () { remove_(tab_('단원평가', TEST_HEAD), String(q.id)); return { ok: true, tests: tests_() }; });
+    case 'saveMemo': return locked_(function () { return saveMemo_(c, Number(q.no), q.memo || {}); });
+    case 'deleteMemo': return locked_(function () { remove_(tab_('교사메모', MEMO_HEAD), Number(q.no) + '-' + q.id); return { ok: true, memos: memos_(Number(q.no)) }; });
     case 'setPassword': {
       const bad = guard_('t|' + c.id, c.pw === hash_('t|' + c.id + '|' + String(q.old || '')));
       if (bad) return bad;
@@ -298,6 +303,29 @@ function upsert_(sh, row) {
   sh.getRange(at, 1, 1, row.length).setNumberFormat('@').setValues([row.map(function (v) { return String(v).replace(/^[=+@]+/, ''); })]);
 }
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+function remove_(sh, id) { read_(sh, 1).forEach(function (r, i) { if (String(r[0]) === id) id = i + 2; }); if (typeof id === 'number') sh.deleteRow(id); }
+
+// ---------- 단원평가와 교사 메모 ----------
+function tests_() {
+  return read_(tab_('단원평가', TEST_HEAD), 5).filter(function (r) { return r[0]; }).map(function (r) { return { id: String(r[0]), date: String(r[1]), name: String(r[2]), max: Number(r[3]), scores: parse_(r[4]) }; });
+}
+function saveTest_(t) {
+  const name = String(t.name || '').trim().slice(0, 40), max = Number(t.max), scores = {};
+  if (!/^[a-z0-9]{4,12}$/.test(t.id) || !DATE.test(t.date) || !name || !(max >= 1 && max <= 1000)) return no_('bad_input');
+  Object.keys(t.scores || {}).forEach(function (no) { const v = Number(t.scores[no]); if (/^[1-9][0-9]?$/.test(no) && t.scores[no] !== '' && t.scores[no] !== null && v >= 0 && v <= max) scores[no] = v; });
+  upsert_(tab_('단원평가', TEST_HEAD), [t.id, t.date, name, max, JSON.stringify(scores)]);
+  return { ok: true, tests: tests_() };
+}
+function memos_(no) {
+  return read_(tab_('교사메모', MEMO_HEAD), 4).filter(function (r) { return Number(r[2]) === no; }).map(function (r) { return { id: String(r[0]).split('-')[1], date: String(r[1]), text: String(r[3]) }; });
+}
+function saveMemo_(c, no, m) {
+  const text = String(m.text || '').trim().slice(0, 2000);
+  if (!students_(c).some(function (s) { return s.no === no; }) || !/^[a-z0-9]{4,12}$/.test(m.id) || !DATE.test(m.date) || !text) return no_('bad_input');
+  upsert_(tab_('교사메모', MEMO_HEAD), [no + '-' + m.id, m.date, no, text]);
+  return { ok: true, memos: memos_(no) };
+}
+
 function saveDay_(c, st, q) {
   const d = q.day || {}, items = d.items, oldest = day_(Date.now() - 14 * 864e5);
   if (!DATE.test(d.date) || d.date > day_() || d.date < oldest || at_(d.stage) < 0 || !Array.isArray(items) || !items.length || items.length > 30) return no_('bad_input');

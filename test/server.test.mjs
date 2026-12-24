@@ -8,7 +8,7 @@ import { STAGES, openIds, recommended } from '../js/stages.js';
 
 function world() {
   const w0 = { busy: false }, books = new Map(), cache = new Map(), props = new Map(); let id = 0, now = Date.parse('2027-02-10T01:00:00Z');
-  const Sheet = () => { const rows = []; const sh = { rows, setName(n) { sh.name = n; return sh; }, setFrozenRows() {}, getLastRow: () => rows.length,
+  const Sheet = () => { const rows = []; const sh = { rows, deleteRow: (n) => { rows.splice(n - 1, 1); }, setName(n) { sh.name = n; return sh; }, setFrozenRows() {}, getLastRow: () => rows.length,
     getRange: (r, c, h = 1, w = 1) => { const rg = { setNumberFormat: () => rg, getValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => rows[r - 1 + i]?.[c - 1 + j] ?? '')),
       setValues(v) { v.forEach((l, i) => { const row = (rows[r - 1 + i] ||= []); l.forEach((x, j) => { row[c - 1 + j] = x; }); }); return rg; }, setValue: (v) => rg.setValues([[v]]) }; return rg; } }; return sh; };
   const Book = () => { const list = [Sheet().setName('Sheet1')], b = { id: `b${id++}`, getId: () => b.id, getSheets: () => list, getSheetByName: (n) => list.find((s) => s.name === n) || null, insertSheet: (n) => { const s = Sheet().setName(n); list.push(s); return s; } }; books.set(b.id, b); return b; };
@@ -187,4 +187,19 @@ test('더 풀기: 하루 기록은 그대로 두고, 더 푼 수와 계산별 �
   const g = w.post({ action: 'getClass', teacher: w.teacher }); assert.deepEqual(g.extra, { 5: 8 }); assert.deepEqual(g.done, []); assert.deepEqual(g.times, {}); assert.deepEqual(g.stats[5][0], { date: day.date, t: byType(day.items) });
   assert.deepEqual(w.post({ action: 'record', teacher: w.teacher, no: 5 }).extra, { '2027-02-10': 8 });
   assert.equal(save('abcd3', []).error, 'bad_input'); assert.equal(save('../x').error, 'bad_input'); assert.equal(save('abcd4', day.items, w.teacher).error, 'unauthorized');
+});
+
+test('단원평가와 메모: 교사만 읽고 쓰고, 고치고 지울 수 있고, 학생에게는 가지 않는다', () => {
+  const w = ready(), T = (o) => w.post({ teacher: w.teacher, ...o }), t = { id: 'abcd1', date: '2027-02-09', name: '3단원 곱셈과 나눗셈', max: 100, scores: { 5: 85, 6: 40.5, 7: 101, 8: -1, 0: 3, x: 3, 9: '' } };
+  assert.deepEqual(T({ action: 'saveTest', test: t }).tests, [{ ...t, scores: { 5: 85, 6: 40.5 } }]);
+  assert.deepEqual(T({ action: 'saveTest', test: { ...t, scores: { 5: 90 } } }).tests[0].scores, { 5: 90 }); T({ action: 'saveTest', test: { ...t, id: 'abcd2', name: '4단원' } });
+  for (const bad of [{ id: '../x' }, { date: 'x' }, { name: ' ' }, { max: 0 }]) assert.equal(T({ action: 'saveTest', test: { ...t, ...bad } }).error, 'bad_input');
+  T({ action: 'saveStudent', no: 6, name: '라마바' });
+  const m = { id: 'memo1', date: '2027-02-10', text: '=분수에서 자주 막힘\n보충 필요' };
+  assert.equal(T({ action: 'saveMemo', no: 5, memo: m }).memos[0].text, '분수에서 자주 막힘\n보충 필요'); assert.deepEqual(T({ action: 'saveMemo', no: 6, memo: { ...m, text: '여섯' } }).memos.map((x) => x.text), ['여섯']);
+  assert.deepEqual(T({ action: 'record', no: 5 }).memos.map((x) => x.id), ['memo1']); assert.equal(T({ action: 'saveMemo', no: 50, memo: m }).error, 'bad_input');
+  const r = w.post({ action: 'login', classId: '4-1', no: 5, pin: w.pin }), seen = JSON.stringify([r, w.post({ action: 'me', token: r.token })]); assert.ok(r.ok && !/곱셈과 나눗셈|막힘|"tests"|"memos"/.test(seen));
+  for (const action of ['saveTest', 'deleteTest', 'saveMemo', 'deleteMemo', 'record', 'getClass']) assert.equal(w.post({ action, teacher: r.token, token: r.token, no: 5, id: 'abcd1', test: t, memo: m }).error, 'unauthorized');
+  assert.deepEqual(T({ action: 'deleteTest', id: 'abcd1' }).tests.map((x) => x.id), ['abcd2']); assert.deepEqual(T({ action: 'deleteTest', id: 'abcd1' }).tests.length, 1);
+  assert.deepEqual(T({ action: 'deleteMemo', no: 5, id: 'memo1' }).memos, []); assert.equal(T({ action: 'record', no: 6 }).memos.length, 1); assert.equal(T({ action: 'getClass' }).tests.length, 1);
 });
