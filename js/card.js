@@ -135,7 +135,8 @@ export function bindCard(T, k, { call, draw, open, settings, newTest }) {
   $('#c-back').onclick = () => { T.card = null; draw(); save(); };
   $$('[data-go]').forEach((b) => { b.onclick = () => open(Number(b.dataset.go)); });
   $('#c-set').onclick = () => settings(k); $('#c-test').onclick = newTest;
-  calendar($('#c-cal'), T.rec.days, T.rec.extra, (date) => call('dayLog', { no: k.no, date }).catch((e) => ({ items: [], more: [], failed: say(e) })), T.rec.notes); notebook($('#c-nb'), T.rec.notes, { teacher: true });
+  const older = T.rec.since ? { since: T.rec.since, get: () => call('history', { no: k.no }) } : null;
+  calendar($('#c-cal'), T.rec.days, T.rec.extra, (date) => call('dayLog', { no: k.no, date }).catch((e) => ({ items: [], more: [], failed: say(e) })), T.rec.notes, older); notebook($('#c-nb'), T.rec.notes, { teacher: true, older });
   if ($('#c-chart')) scoreChart($('#c-chart'), pointsOf(T.tests, T.kids, k.no), k.name);
   $$('[data-one]').forEach((i) => {
     i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); i.blur(); } };

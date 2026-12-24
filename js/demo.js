@@ -91,6 +91,10 @@ export function demo(req) {
     const r = rec(db, st);
     return { ok: true, items: r.logs[req.date] || [], more: Object.values(r.more || {}).filter((m) => m.date === req.date).map(({ n, ok, t }) => ({ n, ok, t })) };
   }
+  if (a === 'history') {
+    const st = db.students.find((s) => (req.teacher === 'demo.teacher' ? s.no === req.no : `demo.${s.no}` === req.token && s.active));
+    return st ? { ok: true, days: rec(db, st).days, notes: rec(db, st).notes, extra: extraOf(rec(db, st)) } : no('unauthorized');
+  }
   if (a === 'classes') return { ok: true, classes: [{ id: db.cls.id, name: db.cls.name }] };
   if (a === 'teacherLogin') {
     if ((fails.t || 0) >= 5) return no('locked');

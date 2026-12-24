@@ -15,6 +15,7 @@ export const stamp = (perfect, cls = '') => {
 };
 const md = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
 const pad = (n) => String(n).padStart(2, '0');
+const LOADING = '지난 기록을 불러오고 있어요.';
 const WORD = { ok: '한 번에 맞힘', fixed: '고쳐서 맞힘', fail: '못 맞힘' };
 const slipsOf = (m) => [...new Set(m || [])].map((k) => MISTAKES[k]?.[0]).filter(Boolean);
 /** 계산별 기록에서 한 번이라도 틀린 계산만: 몇 문제를 틀렸고 어떤 실수를 했는지 */
@@ -43,29 +44,40 @@ async function openDay(date, d, plus, load, notes) {
     openWork({ p: x.p, vals: fail ? x.v : solved(buildModel(x.p)), title: textOf(x.p), info: fail ? '빨간 칸이 틀린 곳이에요.' : x.st === 'ok' ? '한 번에 맞힌 문제예요.' : `고쳐서 맞힌 문제예요.${slip ? ` 처음에는 ${slip}에서 실수했어요.` : ''}` }); }; });
   $('.row .btn', box).focus({ preventScroll: true }); box.scrollTop = 0;
 }
-/** days: [{date, score, total}] 다 푼 날만. load를 주면 기록이 있는 날을 눌러 볼 수 있다 */
-export function calendar(host, days, extra = {}, load = null, notes = []) {
-  const now = new Date(), t = today(), by = Object.fromEntries(days.map((d) => [d.date, d]));
+/**
+ * days: [{date, score, total}] 다 푼 날만. load를 주면 기록이 있는 날을 눌러 볼 수 있다.
+ * older: {since, get} since보다 앞의 기록은 그 달을 볼 때 get()으로 한 번만 불러온다
+ */
+export function calendar(host, days, extra = {}, load = null, notes = [], older = null) {
+  const now = new Date(), t = today(), byDate = (list) => Object.fromEntries(list.map((d) => [d.date, d]));
+  let by = byDate(days), wait = '';
   let y = now.getFullYear(), mo = now.getMonth();
   const draw = () => {
     const key = `${y}-${pad(mo + 1)}`, first = new Date(y, mo, 1).getDay(), len = new Date(y, mo + 1, 0).getDate(), count = days.filter((d) => d.date.startsWith(key)).length;
-    host.innerHTML = `<div class="calhead"><h2>${y}년 ${mo + 1}월</h2><span class="soft">도장 <b>${count}개</b></span><div><button class="nav" data-d="-1" aria-label="지난달">‹</button><button class="nav" data-d="1" aria-label="다음 달" ${key >= t.slice(0, 7) ? 'disabled' : ''}>›</button></div></div>${load && days.length ? '<p class="soft small">도장을 누르면 그날 푼 기록을 볼 수 있어요.</p>' : ''}
+    host.innerHTML = `<div class="calhead"><h2>${y}년 ${mo + 1}월</h2><span class="soft">도장 <b>${count}개</b></span><div><button class="nav" data-d="-1" aria-label="지난달">‹</button><button class="nav" data-d="1" aria-label="다음 달" ${key >= t.slice(0, 7) ? 'disabled' : ''}>›</button></div></div>${wait ? `<p class="soft small" role="status">${wait}</p>` : load && days.length ? '<p class="soft small">도장을 누르면 그날 푼 기록을 볼 수 있어요.</p>' : ''}
       <div class="cal">${[...'일월화수목금토'].map((w) => `<span class="dow">${w}</span>`).join('')}${'<span></span>'.repeat(first)}${Array.from({ length: len }, (_, i) => {
       const date = `${key}-${pad(i + 1)}`, d = by[date], perfect = d && d.score === d.total, can = load && (d || extra[date]), tag = can ? 'button' : 'div';
       return `<${tag} class="day ${date === t ? 'today' : ''}" ${can ? `data-day="${date}" aria-label="${md(date)} 기록 보기"` : ''} ${d ? `title="${d.total}문제 가운데 ${d.score}문제를 한 번에 맞힘"` : ''}><span>${i + 1}</span>${d ? stamp(perfect) : ''}${extra[date] ? `<small title="더 푼 문제 ${extra[date]}개">+${extra[date]}</small>` : ''}</${tag}>`;
     }).join('')}</div>`;
-    $$('.nav', host).forEach((b) => { b.onclick = () => { const n = new Date(y, mo + Number(b.dataset.d), 1); y = n.getFullYear(); mo = n.getMonth(); draw(); }; });
+    $$('.nav', host).forEach((b) => { b.onclick = () => { const n = new Date(y, mo + Number(b.dataset.d), 1); y = n.getFullYear(); mo = n.getMonth(); if (wait !== LOADING) wait = ''; draw(); fill(); }; });
     $$('[data-day]', host).forEach((b) => { b.onclick = () => openDay(b.dataset.day, by[b.dataset.day], extra[b.dataset.day], load, notes); });
+  };
+  const fill = async () => {
+    if (!older || wait === LOADING || `${y}-${pad(mo + 1)}-01` >= older.since) return;
+    wait = LOADING; draw();
+    try { const r = await older.get(); days = r.days; extra = r.extra; notes = r.notes; by = byDate(days); older = null; wait = ''; } catch { wait = '지난 기록을 불러오지 못했어요. 잠시 뒤에 다시 해 보세요.'; }
+    if (host.isConnected) draw();
   };
   draw();
 }
-export function notebook(host, notes, { teacher = false } = {}) {
+export function notebook(host, notes, { teacher = false, older = null } = {}) {
   let tab = 'open';
   const draw = () => {
     const list = notes.filter((n) => !!n.fixed === (tab === 'done')).sort((a, b) => (a.id < b.id ? 1 : -1)), n = (f) => notes.filter(f).length;
     host.innerHTML = `<div class="seg"><button data-t="open" aria-pressed="${tab === 'open'}">아직 못 푼 문제 ${n((x) => !x.fixed)}</button><button data-t="done" aria-pressed="${tab === 'done'}">해결한 문제 ${n((x) => x.fixed)}</button></div>
       <div class="notes">${list.map((x, i) => { const s = byId[x.p.s]; return `<button data-i="${i}">${rod(s)}<span class="q"><span>${math(textOf(x.p))}</span><small>${md(x.date)}, ${[...new Set(x.m)].map((k) => MISTAKES[k]?.[0]).filter(Boolean).join(', ') || '실수 기록 없음'}</small></span><span class="state ${x.fixed ? 'ok' : ''}">${x.fixed ? `${md(x.fixed)} 해결` : x.rv ? `복습 ${x.rv}번` : '복습 기다림'}</span></button>`; }).join('')
-      || `<p class="empty">${tab === 'open' ? (teacher ? '못 푼 문제가 없어요.' : '못 푼 문제가 없어요. 세 번 안에 못 맞힌 문제가 여기에 모여요.') : '아직 없어요. 복습 문제를 맞히면 여기로 옮겨져요.'}</p>`}</div>`;
+      || `<p class="empty">${tab === 'open' ? (teacher ? '못 푼 문제가 없어요.' : '못 푼 문제가 없어요. 세 번 안에 못 맞힌 문제가 여기에 모여요.') : '아직 없어요. 복습 문제를 맞히면 여기로 옮겨져요.'}</p>`}</div>${older && tab === 'done' ? '<button class="btn" id="nb-old">예전에 해결한 문제도 보기</button>' : ''}`;
+    if ($('#nb-old', host)) $('#nb-old', host).onclick = async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = LOADING; try { notes = (await older.get()).notes; older = null; if (host.isConnected) draw(); } catch { b.disabled = false; b.textContent = '불러오지 못했어요. 다시 누르기'; } };
     $$('.seg button', host).forEach((b) => { b.onclick = () => { tab = b.dataset.t; draw(); }; });
     $$('.notes button', host).forEach((b) => { b.onclick = () => { const x = list[Number(b.dataset.i)]; openWork({ p: x.p, vals: x.v, title: textOf(x.p), info: `${md(x.date)}에 푼 문제예요. 빨간 칸이 틀린 곳이에요.` }); }; });
   };

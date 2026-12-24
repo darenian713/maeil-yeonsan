@@ -220,9 +220,11 @@ function notes() {
   // 다시 풀기도 더 풀기처럼 오늘 문제를 마친 뒤에 연다
   const retry = 'extra' in ME && openNotes() > 0 && DAY && summary(DAY).done;
   app().innerHTML = `${bar('notes', openNotes())}<main class="work"><div class="head"><div><h1>오답 노트</h1><p class="soft">세 번 안에 못 맞힌 문제예요. 다음 날 비슷한 문제가 나오고, 맞히면 해결돼요.</p></div>${retry ? `<button class="btn main" id="retry">비슷한 문제 다시 풀기 (${Math.min(10, openNotes())}문제)</button>` : ''}</div><div id="nb" class="nb"></div></main>`;
-  bindBar(); notebook($('#nb'), ME.notes); scrollTo(0, 0);
+  bindBar(); notebook($('#nb'), ME.notes, { older: older() }); scrollTo(0, 0);
   if (retry) $('#retry').onclick = () => { const id = Date.now().toString(36); MORE = { ...makeRetry({ date: today(), notes: ME.notes, salt: `|${keyOf()}|${id}` }), id, key: keyOf() }; playMore(); };
 }
+/** 지난달보다 앞의 기록은 볼 때 한 번만 불러온다. since가 없으면 이미 다 받은 것이다 */
+const older = () => (ME.since ? { since: ME.since, get: () => api('history', { token: mem.get('token') }) } : null);
 /** 달력에서 누른 날의 기록. 오늘 것은 이 태블릿에 있는 기록을 먼저 쓴다 */
 async function dayLog(date) {
   const mine = DAY?.date === date ? DAY.items.filter((x) => x.st) : null;
@@ -239,7 +241,7 @@ function home() {
   app().innerHTML = `${bar('home', openNotes())}<main class="home"><section class="hero" style="--c:var(--${s.op})"><h1>${esc(me.name)}, 안녕!</h1><h2>${r.done ? `오늘 문제를 다 풀었어요${plus ? `. 더 푼 문제 ${plus}개` : ''}` : `오늘은 ${r.total}문제`}</h2>${sum(textOf(next.p))}
     ${left ? `<button class="btn" id="left">더 풀던 문제 이어서 (${answered(left)} / ${left.items.length})</button>` : ''}${can ? `<button class="btn ${left ? 'line' : ''}" id="more">${left ? '다른 계산 고르기' : '더 풀기'}</button>` : ''}<button class="btn ${can ? 'line' : ''}" id="go">${label}</button></section>
   <section class="way"><div id="cal"></div><div><h2>요즘 나오는 계산</h2><ul class="kinds">${me.open.map((id) => `<li>${rod(byId[id])}${esc(byId[id].name)}</li>`).join('')}</ul></div></section></main>`;
-  bindBar(); calendar($('#cal'), me.days, me.extra, dayLog, me.notes); $('#go').onclick = start;
+  bindBar(); calendar($('#cal'), me.days, me.extra, dayLog, me.notes, older()); $('#go').onclick = start;
   if (left) $('#left').onclick = playMore;
   if (can) $('#more').onclick = choose; scrollTo(0, 0);
 }

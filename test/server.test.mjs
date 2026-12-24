@@ -218,3 +218,29 @@ test('달력에서 하루 기록 보기: 자기 것만, 문제별 결과와 더 
   assert.equal(w.post({ action: 'dayLog', token: 'x', date }).error, 'unauthorized'); assert.equal(w.post({ action: 'dayLog', teacher: 'x', no: 5, date }).error, 'unauthorized'); assert.equal(w.post({ action: 'dayLog', token, date: 'x' }).error, 'bad_input');
   assert.deepEqual(addTypes([{ s6: [2, 1, { carry: 1 }] }, { s6: [3, 3, {}], s9: [1, 0, { carry: 1 }] }]), { s6: [5, 4, { carry: 1 }], s9: [1, 0, { carry: 1 }] });
 });
+
+test('기록이 많이 쌓이면 지난달부터만 읽고, 앞의 기록과 못 푼 오답은 빠지지 않는다', async () => {
+  const { makeDay, byType } = await import('../js/practice.js'), w = ready(), sh = (n) => w.master.getSheetByName(n), iso = (back) => new Date(Date.parse('2027-02-10T01:00:00Z') - back * 864e5).toISOString().slice(0, 10);
+  const login = () => w.post({ action: 'login', classId: '4-1', no: 5, pin: w.pin }), day = { ...makeDay({ date: '2027-02-10', classId: '4-1', no: 5, open: ['s6'], count: 5 }), ms: 9000 };
+  w.post({ action: 'getClass', teacher: w.teacher }); day.items.forEach((x) => { x.st = 'ok'; });
+  const t = JSON.stringify(byType(day.items)), work = JSON.stringify({ p: day.items[0].p, v: ['1'], m: ['carry'] });
+  w.post({ action: 'saveMore', token: login().token, more: { id: 'zzzz', date: day.date, items: day.items, ms: 1 }, notes: [] });
+  const add = (days) => { for (const back of days) for (const no of [5, 15, 6]) { const d = iso(back);
+    sh('하루기록').rows.push([`${d}-${no}`, d, no, 's6', 4, 5, 0, 1, '', '', 60, 'Y', JSON.stringify(day), 2, 3, t]); sh('오답노트').rows.push([`${no}|${d}-01`, d, no, 's6', 'x', '1', 'carry', back > 100 && back < 398 ? d : '', 1, work]); sh('더풀기').rows.push([`${d}-${no}-ab${back}`, d, no, 3, 2, 9, t]); } };
+  const old = Array.from({ length: 400 }, (_, i) => 400 - i);
+  add(old.slice(0, 200)); assert.equal(login().me.since, undefined); assert.equal(login().me.days.length, 200); // 적을 때는 모두 준다
+  add(old.slice(200)); [sh('하루기록').rows[1190], sh('하루기록').rows[1100]] = [sh('하루기록').rows[1100], sh('하루기록').rows[1190]]; // 늦게 보낸 기록은 차례가 바뀌어 있다
+  const { me, token } = login(), all = w.post({ action: 'history', token }), key = (l) => l.map((x) => x.id || x.date).sort();
+  assert.equal(me.since, '2027-01-01'); assert.equal(all.days.length, 400); assert.equal(all.notes.length, 400); assert.equal(Object.keys(all.extra).length, 401);
+  assert.deepEqual(key(me.days), key(all.days.filter((d) => d.date >= me.since))); assert.deepEqual(me.extra, Object.fromEntries(Object.entries(all.extra).filter(([d]) => d >= me.since)));
+  const left = all.notes.filter((n) => !n.fixed && n.date < me.since).slice(0, 10); assert.equal(left.length, 10); // 오래된 것부터 열 개
+  assert.deepEqual(key(me.notes), key([...left, ...all.notes.filter((n) => n.date >= me.since)]));
+  // 저장: 새 줄은 한 번만 생기고, 오래된 오답도 제 줄에서 해결된다
+  const rows = sh('하루기록').rows.length, fix = { ...left[0], fixed: day.date }, n = sh('오답노트').rows.length;
+  w.post({ action: 'save', token, day, notes: [fix] }); const after = w.post({ action: 'save', token, day, notes: [fix] }).me;
+  assert.equal(sh('하루기록').rows.length, rows + 1); assert.equal(sh('오답노트').rows.length, n); assert.ok(after.days.some((d) => d.date === day.date)); assert.deepEqual(after.day.items, JSON.parse(JSON.stringify(day.items))); assert.ok(!after.notes.some((x) => x.id === fix.id));
+  const cut = { ...day, items: day.items.map((x, i) => (i ? x : { ...x, st: '' })) }; assert.ok(w.post({ action: 'save', token, day: cut, notes: [] }).me.days.some((d) => d.date === day.date)); // 끝낸 날은 덜 푼 기록으로 덮이지 않는다
+  const g = w.post({ action: 'getClass', teacher: w.teacher }); assert.deepEqual(g.done, [5]); assert.deepEqual(g.times, { 5: 9 }); assert.deepEqual(g.extra, { 5: 5 }); assert.equal(g.stats[15].length, 56); assert.equal(g.stats[5].length, 58); assert.equal(g.speed.n, 1);
+  const r = w.post({ action: 'record', teacher: w.teacher, no: 15 }); assert.equal(r.since, me.since); assert.equal(w.post({ action: 'history', teacher: w.teacher, no: 15 }).days.length, 400);
+  assert.equal(w.post({ action: 'dayLog', token, date: iso(390) }).items.length, 5); assert.deepEqual(w.post({ action: 'dayLog', token, date: iso(390) }).more, [{ n: 3, ok: 2, t: JSON.parse(t) }]); assert.equal(w.post({ action: 'history', token: 'x' }).error, 'unauthorized');
+});
