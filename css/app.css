@@ -87,6 +87,8 @@ button:disabled{cursor:default}
 .state{font-size:14px;font-weight:700;color:var(--bad)}.state.ok{color:var(--main)}.empty{color:var(--soft);padding:24px 0}
 
 /* 문제 풀이 */
+.time{color:var(--soft);font-size:15px;white-space:nowrap}.time b{display:inline-block;min-width:2.9em;color:var(--ink);font-size:18px;font-variant-numeric:tabular-nums;text-align:right}
+@media(max-width:560px){.time>span{display:none}}
 .segs{flex:1;display:flex;gap:5px}.segs i{flex:1;height:14px;border-radius:5px;background:var(--line)}.segs .ok{background:var(--mul)}.segs .fixed{background:var(--num)}.segs .fail{background:var(--div)}.segs .at{outline:2.5px solid var(--ink);outline-offset:2px}
 .solve{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(290px,1fr)}
 .work2{display:flex;flex-direction:column;padding:16px max(2.5vw,16px);gap:12px;min-height:0}

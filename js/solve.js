@@ -20,11 +20,14 @@ export function solve(day, cb) {
   const last = () => it.n >= MAX_TRIES - 1;
   quick = stepped && mem.get('quick', false) && !last() && !vals.some((v, i) => v !== '' && !parts[i].fin);
   let sel = quick ? m.order.find((i) => parts[i].fin && vals[i] === '') ?? m.order.find((i) => parts[i].fin) : m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : m.type === 'form' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : -1;
-  const clock = () => { const n = Date.now(); day.ms += Math.min(n - tick, 120000); tick = n; };
-  app().innerHTML = `<div class="bar"><button class="link" id="exit">그만하기</button>${segs(day, at)}<b>${at + 1} / ${day.items.length}</b></div>
+  // 걸린 시간: 2분 넘게 손대지 않으면 그동안은 멈춘다. 맞히거나 풀이를 볼 때도 멈춘다
+  const passed = () => (phase === 'solve' ? Math.min(Date.now() - tick, 120000) : 0), clock = () => { day.ms += passed(); tick = Date.now(); };
+  app().innerHTML = `<div class="bar"><button class="link" id="exit">그만하기</button>${segs(day, at)}<b>${at + 1} / ${day.items.length}</b><span class="time" role="timer"><span>걸린 시간</span> <b id="time"></b></span></div>
     <main class="solve"><section class="work2"><div class="tag" style="--c:var(--${s.op})">${esc(s.name)}${ROLE[it.role] ? `, ${ROLE[it.role]}` : ''}</div><div class="stagebox"><div id="bd"></div><canvas id="memo" hidden></canvas></div>
       <div class="row tools"><div><button class="btn" id="pen" aria-pressed="false">메모 펜</button> <button class="btn" id="rub" aria-pressed="false" hidden>지우개</button> <button class="btn" id="wipe" hidden>메모 모두 지우기</button></div>${stepped && !last() ? '<button class="btn" id="quick"></button>' : ''}</div></section>
     <aside class="side"><div class="fb" id="fb" role="status"></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}${m.point ? '<button data-k="." aria-label="소수점">.</button><button data-k="0">0</button>' : '<button class="two2" data-k="0">0</button>'}<button class="word" data-k="del">지우기</button><button class="word" data-k="all">모두 지우기</button><button class="word go two2" data-k="ok">확인</button></div></aside></main>`;
+  const face = $('#time'), show = () => { const t = Math.floor((day.ms + passed()) / 1000); face.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }, beat = setInterval(() => { if (face.isConnected) show(); else clearInterval(beat); }, 250);
+  show(); $('.solve').addEventListener('pointerdown', clock);
   const say = (html, cls = '') => { $('#fb').className = `fb ${cls}`; $('#fb').innerHTML = html; };
   const draw = () => {
     $('#bd').innerHTML = boardHtml(m, phase === 'fail' ? solved(m) : vals, { sel: phase === 'solve' ? sel : -1, wrong: phase === 'solve' ? wrong : [], live: phase === 'solve', answer: phase === 'fail' });
@@ -41,6 +44,7 @@ export function solve(day, cb) {
   const keep = () => { it.v = vals; cb.change(day); };
   const press = (k) => {
     if (phase !== 'solve') return;
+    clock();
     if (k === 'ok') { if ($('.pad .go').disabled) return; const n = after(); if (n == null) judge(); else { sel = n; draw(); } return; }
     if (k === 'all') { // 칸을 모두 비우고 처음 칸부터
       vals = emptyVals(m); wrong = []; ltr = false;
@@ -70,7 +74,7 @@ export function solve(day, cb) {
     const c = m.cells[sel], row = m.cells.map((x, i) => [x, i]).filter(([x]) => x.in && x.r === c.r && (x.c - c.c) * d > 0).sort((a, b) => (a[0].c - b[0].c) * d);
     if (row.length) { sel = row[0][1]; draw(); }
   };
-  const finish = (st) => { $('#quick')?.remove(); it.st = st; phase = st === 'fail' ? 'fail' : 'done'; clock(); cb.judged(it, at); draw(); $$('.segs i')[at].className = `${st} at`; };
+  const finish = (st) => { $('#quick')?.remove(); clock(); it.st = st; phase = st === 'fail' ? 'fail' : 'done'; cb.judged(it, at); draw(); $$('.segs i')[at].className = `${st} at`; };
   function judge() {
     const res = check(m, vals), hole = stepped && last() ? m.order.find((i) => vals[i] === '' && parts[i].v !== '') : undefined;
     // 마지막에는 풀이 칸까지 다 채워야 채점한다. 기회는 줄지 않는다
