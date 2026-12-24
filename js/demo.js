@@ -95,6 +95,7 @@ export function demo(req) {
     return { ok: true, token: 'demo.teacher' };
   }
   if (a === 'getClass') return { ok: true, version: CONFIG.SERVER_VERSION, cls: db.cls, students: db.students.map(view), done: db.students.filter((s) => rec(db, s).days.some((d) => d.date === today())).map((s) => s.no),
+    times: Object.fromEntries(db.students.map((s) => [s.no, rec(db, s).days.find((d) => d.date === today())]).filter(([, d]) => d).map(([n, d]) => [n, Math.round(d.ms / 1000)])),
     stats: Object.fromEntries(db.students.map((s) => [s.no, [...rec(db, s).days, ...Object.values(rec(db, s).more || {})].map(({ date, t }) => ({ date, t }))])),
     extra: Object.fromEntries(db.students.map((s) => [s.no, extraOf(rec(db, s))[today()]])) };
   if (a === 'record') {

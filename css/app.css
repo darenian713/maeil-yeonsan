@@ -167,6 +167,7 @@ dialog.wide{width:min(980px,calc(100vw - 24px))}.rec2{display:grid;grid-template
 .kids{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0 28px}
 .kids button{display:grid;grid-template-columns:32px 1fr 62px;gap:12px;align-items:center;text-align:left;padding:10px 6px;border-bottom:1px solid var(--line)}
 .kids button:hover{background:var(--panel)}.kids em{font-style:normal;font-weight:750;color:var(--soft);text-align:right}.kids .rod{height:34px}
+.took{font-style:normal;font-size:15px;font-weight:650;color:var(--main);margin-left:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .kids small{color:var(--soft);font-weight:500;display:block}
 dialog{border:0;border-radius:20px;padding:0;background:var(--bg);color:var(--ink);width:min(560px,calc(100vw - 24px));max-height:88vh}
 dialog::backdrop{background:#0c0c1a99}

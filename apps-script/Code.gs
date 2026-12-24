@@ -5,7 +5,7 @@
  * 문제는 앱(js/stages.js, js/calc.js)에 모두 들어 있고, 여기에는 담임이 고른 범위만 저장한다.
  * 비밀번호는 그대로 저장하지 않고, 스크립트 속성의 비밀값(SECRET)으로 변환해 저장한다.
  */
-const VERSION = 4; // js/config.js의 SERVER_VERSION과 같아야 한다
+const VERSION = 5; // js/config.js의 SERVER_VERSION과 같아야 한다
 const TZ = 'Asia/Seoul', MAX_FAILS = 5, LOCK_SEC = 600, TEACHER_HOURS = 12, KEEP_DAYS = 30;
 const CLASS_HEAD = ['반', '이름', '학년', '반 코드', '(쓰지 않음)', '교사 비밀번호(변환)', '하루 문제 수', '고른 계산'];
 const DAY_HEAD = ['id', '날짜', '번호', '첫 문제', '한 번에 맞힘', '문제 수', '고쳐서 맞힘', '오답', '(쓰지 않음)', '(쓰지 않음)', '걸린 시간(초)', '완료', '문제별 기록', '로그인(초)', '가장 느린 저장(초)', '계산별 기록'];
@@ -101,7 +101,7 @@ function handle_(q) {
   const c = teacherClass_(q.teacher);
   if (!c) return no_('unauthorized');
   switch (q.action) {
-    case 'getClass': return { ok: true, version: VERSION, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), speed: speed_(c), stats: stats_(c), extra: more_().filter(function (m) { return m.date === day_(); }).reduce(function (o, m) { o[m.no] = (o[m.no] || 0) + m.n; return o; }, {}) };
+    case 'getClass': return { ok: true, version: VERSION, cls: clsView_(c), students: students_(c).map(view_), done: days_(c).filter(function (d) { return d.done && d.date === day_(); }).map(function (d) { return d.no; }), times: times_(c), speed: speed_(c), stats: stats_(c), extra: more_().filter(function (m) { return m.date === day_(); }).reduce(function (o, m) { o[m.no] = (o[m.no] || 0) + m.n; return o; }, {}) };
     case 'record': return { ok: true, days: daysOf_(c, Number(q.no)), notes: notesOf_(c, Number(q.no)), extra: extraOf_(Number(q.no)) };
     case 'setPassword': {
       const bad = guard_('t|' + c.id, c.pw === hash_('t|' + c.id + '|' + String(q.old || '')));
@@ -275,6 +275,8 @@ function speed_(c) {
   const pick = function (k) { return v.map(function (r) { return Number(r[k]) || 0; }).filter(Boolean); }, login = pick(0), save = pick(1);
   return { n: rows.length, login: login.length ? login.reduce(function (x, y) { return x + y; }, 0) / login.length : 0, save: save.length ? Math.max.apply(null, save) : 0 };
 }
+/** 오늘 문제를 다 푼 학생이 걸린 시간(초) {5: 293} */
+function times_(c) { const t = day_(), o = {}; days_(c).forEach(function (d) { if (d.done && d.date === t) o[d.no] = Math.round(d.ms / 1000); }); return o; }
 /** 더 푼 묶음들 */
 function more_() {
   return read_(tab_('더풀기', MORE_HEAD), 7).map(function (r) { return { date: String(r[1]), no: Number(r[2]), n: Number(r[3]), t: r[6] }; });

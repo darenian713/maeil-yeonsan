@@ -3,6 +3,8 @@ export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 /** 글 안의 5/7을 세로로 쓴 분수로 */
 export const math = (t) => esc(t).replace(/(\d+|□)\/(\d+|□)/g, '<span class="fq" role="img" aria-label="$2분의 $1"><span>$1</span><span>$2</span></span>');
+/** 293초 → 4분 53초 */
+export const took = (s) => `${s >= 60 ? `${Math.floor(s / 60)}분 ` : ''}${s % 60}초`;
 export const app = () => $('#app');
 export const mem = {
   get(k, d = null) { try { return JSON.parse(localStorage.getItem('my:' + k)) ?? d; } catch { return d; } },

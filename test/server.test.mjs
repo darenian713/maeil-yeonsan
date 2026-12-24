@@ -115,7 +115,7 @@ test('하루 기록, 도장, 오답 노트, 계산별 기록이 저장된다', a
   assert.equal(me.notes[0].fixed, '2027-02-11');
   const t = w.post({ action: 'teacherLogin', classId: '4-1', pw: w.a.pw }).token;
   const g = w.post({ action: 'getClass', teacher: t }); assert.deepEqual(g.stats[5], [a, b].map((x) => ({ date: x.day.date, t: byType(x.day.items) })));
-  assert.deepEqual(g.done, [5]); assert.equal(w.post({ action: 'record', teacher: t, no: 5 }).days.length, 2);
+  assert.deepEqual(g.done, [5]); assert.deepEqual(g.times, { 5: Math.round(b.day.ms / 1000) }); assert.equal(w.post({ action: 'record', teacher: t, no: 5 }).days.length, 2);
   assert.equal(w.post({ action: 'record', teacher: b.token, no: 5 }).error, 'unauthorized');
   assert.equal(w.post({ action: 'save', token: b.token, day: { ...b.day, date: '2028-01-01' } }).error, 'bad_input'); assert.equal(w.post({ action: 'save', day: b.day }).error, 'unauthorized');
 });
@@ -184,7 +184,7 @@ test('더 풀기: 하루 기록은 그대로 두고, 더 푼 수와 계산별 �
   const note = { id: '2027-02-10-31', date: '2027-02-10', p: day.items[0].p, v: ['1'], g: '1', m: ['top'], fixed: '', rv: 0 }, save = (id, items = day.items, t = token) => w.post({ action: 'saveMore', token: t, more: { id, date: day.date, items, ms: 9000 }, notes: [note] });
   let me = save('abcd1').me; me = save('abcd1').me; assert.deepEqual(me.extra, { '2027-02-10': 4 }); assert.equal(me.days.length, 0); assert.equal(me.notes.length, 1);
   me = save('abcd2').me; assert.deepEqual(me.extra, { '2027-02-10': 8 });
-  const g = w.post({ action: 'getClass', teacher: w.teacher }); assert.deepEqual(g.extra, { 5: 8 }); assert.deepEqual(g.done, []); assert.deepEqual(g.stats[5][0], { date: day.date, t: byType(day.items) });
+  const g = w.post({ action: 'getClass', teacher: w.teacher }); assert.deepEqual(g.extra, { 5: 8 }); assert.deepEqual(g.done, []); assert.deepEqual(g.times, {}); assert.deepEqual(g.stats[5][0], { date: day.date, t: byType(day.items) });
   assert.deepEqual(w.post({ action: 'record', teacher: w.teacher, no: 5 }).extra, { '2027-02-10': 8 });
   assert.equal(save('abcd3', []).error, 'bad_input'); assert.equal(save('../x').error, 'bad_input'); assert.equal(save('abcd4', day.items, w.teacher).error, 'unauthorized');
 });
