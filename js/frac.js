@@ -154,6 +154,6 @@ export function checkForm(m, vals) {
     wrong.push(...(blank.length ? blank : r.bad.map((k) => g.f[k]))); why ||= blank.length ? { ...r, hint: '빈칸을 모두 채워 봐요.' } : r;
   }
   if (!wrong.length) return { good: true, wrong, quick };
-  return { good: false, wrong, first: m.order.find((i) => wrong.includes(i)), quick, type: why.type, hint: quick ? '이번에는 칸에 차례로 풀어 봐요.' : why.hint };
+  return { good: false, wrong, first: m.order.find((i) => wrong.includes(i)), quick, type: why.type, hint: quick ? '빨간 칸을 고쳐요. 어려우면 칸에 차례로 풀어 봐요.' : why.hint };
 }
 export const givenForm = (m, vals) => { const g = m.groups.at(-1), v = g.f.map((i) => vals[i]); return v.every((x) => x === '') ? '빈칸' : g.show(v.map((x) => x || '□')); };

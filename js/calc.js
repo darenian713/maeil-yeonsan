@@ -190,7 +190,7 @@ export function check(m, vals) {
   const bad = (quick ? input.filter((i) => m.cells[i].fin) : input).filter((i) => !m.cells[i].ok.includes(vals[i]));
   if (!bad.length) return { good: true, wrong: [], quick };
   const first = m.order.find((i) => bad.includes(i)) ?? bad[0];
-  const why = quick ? { type: m.div ? 'quo' : 'times', hint: '이번에는 칸에 차례로 풀어 봐요.' } : reason(m, vals, first);
+  const why = quick ? { type: m.div ? 'quo' : 'times', hint: '빨간 칸을 고쳐요. 어려우면 칸에 차례로 풀어 봐요.' } : reason(m, vals, first);
   return { good: false, wrong: bad, first, quick, ...why };
 }
 const josa = (n, a, b) => `${n}${'013678'.includes(String(n).slice(-1)) ? a : b}`;

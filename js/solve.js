@@ -14,12 +14,15 @@ export function solve(day, cb) {
   const at = day.items.findIndex((x) => !x.st);
   if (at < 0) { cb.done(); return; }
   const it = day.items[at], m = buildModel(it.p), s = byId[it.p.s];
-  let vals = it.v || emptyVals(m), wrong = [], quick = false, walk = null, ltr = false, phase = 'solve', pen = mem.get('pen', false), tick = Date.now();
-  let sel = m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : m.type === 'form' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : -1;
+  let vals = it.v || emptyVals(m), wrong = [], quick = false, ltr = false, phase = 'solve', pen = mem.get('pen', false), tick = Date.now();
+  // 답만 넣기: 풀이 칸은 비워 두고 답 칸만 채운다. 그 상태로 나갔다 오면 이어서 답만 넣는다
+  const parts = m.fields || m.cells || [], stepped = parts.some((c) => (m.type === 'form' || c.in) && !c.fin);
+  quick = stepped && !!it.q;
+  let sel = quick ? m.order.find((i) => parts[i].fin && vals[i] === '') ?? m.order.find((i) => parts[i].fin) : m.type === 'grid' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : m.type === 'form' ? m.order.find((i) => vals[i] === '') ?? m.order[0] : -1;
   const clock = () => { const n = Date.now(); day.ms += Math.min(n - tick, 120000); tick = n; };
   app().innerHTML = `<div class="bar"><button class="link" id="exit">그만하기</button>${segs(day, at)}<b>${at + 1} / ${day.items.length}</b></div>
     <main class="solve"><section class="work2"><div class="tag" style="--c:var(--${s.op})">${esc(s.name)}${ROLE[it.role] ? `, ${ROLE[it.role]}` : ''}</div><div class="stagebox"><div id="bd"></div><canvas id="memo" hidden></canvas></div>
-      <div class="row tools"><div><button class="btn" id="pen" aria-pressed="false">메모 펜</button> <button class="btn" id="rub" aria-pressed="false" hidden>지우개</button> <button class="btn" id="wipe" hidden>메모 모두 지우기</button></div>${(m.steps || (m.type === 'grid' && m.cells.some((c) => c.in && !c.fin))) && !it.n ? '<button class="btn" id="quick">답만 넣기</button>' : ''}</div></section>
+      <div class="row tools"><div><button class="btn" id="pen" aria-pressed="false">메모 펜</button> <button class="btn" id="rub" aria-pressed="false" hidden>지우개</button> <button class="btn" id="wipe" hidden>메모 모두 지우기</button></div>${stepped ? '<button class="btn" id="quick"></button>' : ''}</div></section>
     <aside class="side"><div class="fb" id="fb" role="status"></div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}${m.point ? '<button data-k="." aria-label="소수점">.</button><button data-k="0">0</button>' : '<button class="two2" data-k="0">0</button>'}<button class="word" data-k="del">지우기</button><button class="word" data-k="all">모두 지우기</button><button class="word go two2" data-k="ok">확인</button></div></aside></main>`;
   const say = (html, cls = '') => { $('#fb').className = `fb ${cls}`; $('#fb').innerHTML = html; };
   const draw = () => {
@@ -39,8 +42,8 @@ export function solve(day, cb) {
     if (phase !== 'solve') return;
     if (k === 'ok') { if ($('.pad .go').disabled) return; const n = after(); if (n == null) judge(); else { sel = n; draw(); } return; }
     if (k === 'all') { // 칸을 모두 비우고 처음 칸부터
-      vals = emptyVals(m); wrong = []; ltr = false; walk = null;
-      if (m.type !== 'answer') sel = m.order.find((i) => !quick || (m.fields || m.cells)[i].fin);
+      vals = emptyVals(m); wrong = []; ltr = false;
+      if (m.type !== 'answer') sel = m.order.find((i) => !quick || parts[i].fin);
     } else if (m.type === 'form') {
       // 빈칸에서 지우면 앞에 쓴 칸으로 되돌아간다
       if (k === 'del' && vals[sel] === '') sel = m.order[Math.max(0, m.order.indexOf(sel) - 1)];
@@ -53,9 +56,7 @@ export function solve(day, cb) {
       vals = [...vals];
       if (k === 'del') { if (vals[sel] === '' && o > 0) sel = m.order[o - 1]; vals[sel] = ''; wrong = wrong.filter((i) => i !== sel); } else {
         vals[sel] = k; wrong = wrong.filter((i) => i !== sel);
-        // walk: 답만 넣어 틀린 뒤에는 처음부터 풀이 순서대로 간다. 아직 다시 쓰지 않은 칸은 빈칸으로 본다
-        if (walk && o >= 0) { walk.add(sel); ({ sel, ltr } = nextCell(m, vals.map((v, i) => (walk.has(i) ? v : '')), sel, { ltr })); }
-        else if (it.n && wrong.length) sel = wrong[0];
+        if (it.n && wrong.length) sel = wrong[0];
         else if (o >= 0) ({ sel, ltr } = nextCell(m, vals, sel, { ltr, only: quick ? (c) => c.fin : undefined }));
       }
     }
@@ -68,10 +69,10 @@ export function solve(day, cb) {
     const c = m.cells[sel], row = m.cells.map((x, i) => [x, i]).filter(([x]) => x.in && x.r === c.r && (x.c - c.c) * d > 0).sort((a, b) => (a[0].c - b[0].c) * d);
     if (row.length) { sel = row[0][1]; draw(); }
   };
-  const finish = (st) => { it.st = st; phase = st === 'fail' ? 'fail' : 'done'; clock(); cb.judged(it, at); draw(); $$('.segs i')[at].className = `${st} at`; };
+  const finish = (st) => { $('#quick')?.remove(); delete it.q; it.st = st; phase = st === 'fail' ? 'fail' : 'done'; clock(); cb.judged(it, at); draw(); $$('.segs i')[at].className = `${st} at`; };
   function judge() {
     const res = check(m, vals);
-    it.n += 1; quick = false; if ($('#quick')) $('#quick').remove();
+    it.n += 1;
     if (res.good) {
       delete it.v; finish(it.n === 1 ? 'ok' : 'fixed');
       say(it.n === 1 ? '<b>맞았어요!</b>' : '<b>고쳐서 맞혔어요!</b>', 'good');
@@ -90,15 +91,19 @@ export function solve(day, cb) {
       return;
     }
     wrong = m.type === 'answer' ? [0] : res.wrong;
-    walk = res.quick ? new Set() : null;
-    if (res.quick) { sel = m.order[0]; } else if (m.type !== 'answer') sel = res.first;
+    if (m.type !== 'answer') sel = res.first;
     clock(); keep(); draw();
     say(`<b>${res.quick ? '답이 달라요.' : msg}</b><p>${it.n >= 2 || res.quick ? res.hint : m.type !== 'answer' ? '빨간 칸을 고쳐요.' : '다시 풀어 봐요.'}</p><p class="soft">${MAX_TRIES - it.n}번 더 풀 수 있어요.</p>`, 'no');
   }
   $$('.pad button').forEach((b) => { b.onclick = () => press(b.dataset.k); });
   document.onkeydown = (e) => { if (e.ctrlKey || e.metaKey || $('dialog')) return; if (/^[\d.]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') step(e.key === 'ArrowRight' ? 1 : -1); else if (e.key === 'Enter' && !['next', 'again'].includes(e.target.id)) { e.preventDefault(); press('ok'); } };
   $('#exit').onclick = () => { clock(); keep(); document.onkeydown = null; cb.exit(); };
-  if ($('#quick')) $('#quick').onclick = () => { quick = true; sel = m.order.find((i) => (m.fields || m.cells)[i].fin); say('<b>답 칸만 채우고 확인을 눌러요.</b><p>틀리면 칸에 차례로 풀어요.</p>'); draw(); };
+  const setQuick = () => { if ($('#quick')) $('#quick').textContent = quick ? '칸에 차례로 풀기' : '답만 넣기'; };
+  setQuick();
+  if ($('#quick')) $('#quick').onclick = () => {
+    quick = !quick; it.q = quick; vals = emptyVals(m); wrong = []; ltr = false; sel = m.order.find((i) => !quick || parts[i].fin); setQuick(); keep(); draw();
+    say(quick ? '<b>답 칸만 채우고 확인을 눌러요.</b>' : '<b>파란 칸부터 차례로 풀어요.</b>');
+  };
   memo($('#memo'));
   // 한번 켜면 끄기 전까지 다음 문제에서도 켜져 있다
   const setPen = () => {
