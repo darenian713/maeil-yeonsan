@@ -1,6 +1,6 @@
 // 교사 화면: 학생 카드와 단원평가. 점수와 메모는 교사 로그인으로만 읽고 쓴다
 import { STAGES, byId, today } from './stages.js';
-import { $, $$, esc, app, rod, took, toast } from './ui.js';
+import { $, $$, esc, app, mem, rod, took, toast } from './ui.js';
 import { calendar, notebook } from './records.js';
 import { MISTAKES } from './calc.js';
 import { say } from './api.js';
@@ -10,11 +10,27 @@ export const md = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}�
 const newId = () => Date.now().toString(36);
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1);
 const round = (n) => Math.round(n * 10) / 10;
-/** 평가 차례: 담임이 정한 순서, 그다음 날짜순. 날짜가 없으면 추가한 날로 친다 */
-export const inOrder = (tests) => {
-  const key = (t) => t.date || today(new Date(parseInt(t.id, 36)));
-  return [...tests].sort((a, b) => (a.seq || 1e9) - (b.seq || 1e9) || key(a).localeCompare(key(b)) || a.id.localeCompare(b.id));
+const termAt = (date) => { const m = Number(date.slice(5, 7)); return m >= 3 && m <= 8 ? 1 : 2; };
+const dayOf = (t) => t.date || today(new Date(parseInt(t.id, 36))); // 날짜가 없으면 추가한 날로 친다
+/** 학기를 고르기 전에 넣은 평가: 이름 앞의 '4-2 /'에서 학기를 읽고 떼어 낸다. 없으면 날짜로 정한다 */
+export const tidy = (t) => {
+  if (t.term) return t;
+  const m = /^\s*[3-6]\s*-\s*([12])(?!\d)\s*(?:학기)?\s*[/,:]?\s*(.+)$/.exec(t.name);
+  return m ? { ...t, term: Number(m[1]), name: m[2] } : { ...t, term: termAt(dayOf(t)) };
 };
+/** 평가 차례: 학기, 담임이 정한 순서, 날짜순 */
+export const inOrder = (tests) => {
+  const key = dayOf;
+  return tests.map(tidy).sort((a, b) => a.term - b.term || (a.seq || 1e9) - (b.seq || 1e9) || key(a).localeCompare(key(b)) || a.id.localeCompare(b.id));
+};
+/** 지난번에 고른 학기. 처음이면 마지막 평가의 학기, 평가도 없으면 오늘 날짜로 */
+const lastTerm = (T) => mem.get('term') || inOrder(T.tests).at(-1)?.term || termAt(today());
+/** 지금 보는 학기. 0은 전체 */
+const viewTerm = (T) => mem.get('termView') ?? lastTerm(T);
+const pickTerm = (n) => { mem.set('termView', n); if (n) mem.set('term', n); };
+const termSeg = (T) => `<div class="seg" role="group" aria-label="볼 학기">${[[1, '1학기'], [2, '2학기'], [0, '전체']].map(([n, w]) => `<button type="button" data-view="${n}" aria-pressed="${n === viewTerm(T)}">${w}</button>`).join('')}</div>`;
+const inView = (T, list) => { const n = viewTerm(T); return n ? list.filter((t) => t.term === n) : list; };
+const bindTerm = (draw) => $$('[data-view]').forEach((b) => { b.onclick = () => { pickTerm(Number(b.dataset.view)); draw(); $(`[data-view="${b.dataset.view}"]`).focus({ preventScroll: true }); }; });
 /** 화면에 보일 점수. 맞은 개수로 넣은 평가는 100점으로 바꾼다 */
 export const shown = (t, v) => round(t.unit === 'count' ? v / t.max * 100 : v);
 const maxOf = (t) => (t.unit === 'count' ? `${t.max}문제` : t.max === 100 ? '' : `${t.max}점 만점`);
@@ -25,7 +41,7 @@ export const full = (t, max) => { const n = scoreOf(t, max); return n !== null &
 /** 평가 하나의 반 평균(만점 그대로). 명단에서 쓰는 학생만 */
 export const average = (test, kids) => { const v = kids.filter((k) => k.active).map((k) => test.scores[k.no]).filter((x) => x !== undefined); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 /** 꺾은선에 쓸 점들. 만점이 달라도 견줄 수 있게 100점 기준으로 바꾼다 */
-export const pointsOf = (tests, kids, no) => inOrder(tests).map((t) => { const avg = average(t, kids), s = t.scores[no]; return { id: t.id, name: t.name, date: t.date, max: t.max, unit: t.unit, raw: s, score: s === undefined ? null : shown(t, s), avgScore: avg === null ? null : shown(t, avg), me: s === undefined ? null : s / t.max * 100, avg: avg === null ? null : avg / t.max * 100}; });
+export const pointsOf = (tests, kids, no) => inOrder(tests).map((t) => { const avg = average(t, kids), s = t.scores[no]; return { id: t.id, name: t.name, term: t.term, date: t.date, max: t.max, unit: t.unit, raw: s, score: s === undefined ? null : shown(t, s), avgScore: avg === null ? null : shown(t, avg), me: s === undefined ? null : s / t.max * 100, avg: avg === null ? null : avg / t.max * 100}; });
 
 // ---------- 꺾은선 그래프 ----------
 export function scoreChart(host, pts, name) {
@@ -61,17 +77,19 @@ export function scoreChart(host, pts, name) {
 // ---------- 단원평가 (반 전체) ----------
 export function testsView(T) {
   if (T.test) return editView(T);
-  const tests = inOrder(T.tests), kids = T.kids.filter((k) => k.active);
+  const tests = inView(T, inOrder(T.tests)), v = viewTerm(T), kids = T.kids.filter((k) => k.active);
   return `<div class="head"><div><h1>단원평가</h1><p class="soft">평가 이름을 누르면 점수를 고치고, 학생 이름을 누르면 학생 카드가 열려요.</p></div><div class="row">${tests.length > 1 ? '<button class="btn" id="test-order">순서 바꾸기</button>' : ''}<button class="btn main" id="test-new">새 평가 추가</button></div></div>
-  ${tests.length ? `<div class="sheet" tabindex="0" role="region" aria-label="단원평가 점수표"><table><thead><tr><th>학생</th>${tests.map((t) => `<th><button class="link" data-test="${esc(t.id)}">${esc(t.name)}</button><small>${[t.date && md(t.date), maxOf(t)].filter(Boolean).join(', ')}</small></th>`).join('')}</tr></thead>
+  ${T.tests.length ? termSeg(T) : ''}
+    ${tests.length ? `<div class="sheet" tabindex="0" role="region" aria-label="단원평가 점수표"><table><thead><tr><th>학생</th>${tests.map((t) => `<th><button class="link" data-test="${esc(t.id)}">${esc(t.name)}</button><small>${[v ? '' : `${t.term}학기`, t.date && md(t.date), maxOf(t)].filter(Boolean).join(', ')}</small></th>`).join('')}</tr></thead>
     <tbody>${kids.map((k) => `<tr><th><button class="link" data-card="${Number(k.no)}">${Number(k.no)} ${esc(k.name)}</button></th>${tests.map((t) => `<td>${t.scores[k.no] === undefined ? '<span class="soft">없음</span>' : `${shown(t, t.scores[k.no])}${t.unit === 'count' ? ` <span class="soft small">${t.scores[k.no]}개</span>` : ''}`}</td>`).join('')}</tr>`).join('')}</tbody>
     <tfoot><tr><th>반 평균</th>${tests.map((t) => { const a = average(t, kids); return `<td>${a === null ? '' : shown(t, a)}</td>`; }).join('')}</tr></tfoot></table></div>`
-    : '<p class="empty">아직 넣은 평가가 없어요. 새 평가를 추가하면 반 전체 점수를 한 번에 넣을 수 있어요.</p>'}`;
+    : T.tests.length ? `<p class="empty">${v}학기에 넣은 평가가 없어요.</p>` : '<p class="empty">아직 넣은 평가가 없어요. 새 평가를 추가하면 반 전체 점수를 한 번에 넣을 수 있어요.</p>'}`;
 }
 function editView(T) {
   const t = T.test, count = t.unit === 'count', kids = T.kids.filter((k) => k.active);
   return `<form id="test" class="testform" novalidate><div class="head"><div><h1>${t.fresh ? '새 평가 추가' : '점수 고치기'}</h1><p class="soft">점수를 쓰면 다음 학생으로 저절로 넘어가요. 바로 넘어가지 않으면 엔터를 눌러요. 엑셀에서 점수 칸을 복사해 첫 학생 칸에 붙여 넣어도 돼요.</p></div></div>
-    <div class="tri"><label class="field">평가 이름<input id="t-name" maxlength="40" value="${esc(t.name)}" placeholder="예: 4-1 3단원 곱셈과 나눗셈"></label><label class="field"><span>날짜 <small class="soft">안 써도 돼요</small></span><input id="t-date" type="date" value="${esc(t.date)}"></label><label class="field"><span id="t-unit">${count ? '전체 문제 수' : '만점'}</span><input id="t-max" inputmode="numeric" value="${esc(t.max)}"></label></div>
+    <div class="seg term" role="group" aria-label="학기">${[1, 2].map((n) => `<button type="button" data-term="${n}" aria-pressed="${n === t.term}">${n}학기</button>`).join('')}</div>
+    <div class="tri"><label class="field">평가 이름<input id="t-name" maxlength="40" value="${esc(t.name)}" placeholder="예: 3단원 곱셈과 나눗셈"></label><label class="field"><span>날짜 <small class="soft">안 써도 돼요</small></span><input id="t-date" type="date" value="${esc(t.date)}"></label><label class="field"><span id="t-unit">${count ? '전체 문제 수' : '만점'}</span><input id="t-max" inputmode="numeric" value="${esc(t.max)}"></label></div>
     <div class="how"><div class="seg" role="group" aria-label="점수 넣는 방법"><button type="button" data-unit="" aria-pressed="${!count}">점수로 넣기</button><button type="button" data-unit="count" aria-pressed="${count}">맞은 개수로 넣기</button></div><p class="soft small" id="t-how"></p></div>
     <div class="marks">${kids.map((k) => `<label><span>${Number(k.no)} ${esc(k.name)}</span><output class="soft small"></output><input data-score="${Number(k.no)}" inputmode="decimal" autocomplete="off" value="${esc(t.scores[k.no] ?? '')}"></label>`).join('')}</div>
     <p class="soft small">시험을 안 본 학생은 비워 두세요. 평균에서 빠져요.</p><p class="err" role="alert"></p>
@@ -81,14 +99,16 @@ function editView(T) {
 const twice = (b, ask, go) => { b.onclick = () => { if (b.dataset.sure) { b.disabled = true; go().catch(() => { b.disabled = false; }); return; } b.dataset.sure = 1; b.textContent = ask; b.classList.add('danger'); }; };
 export function bindTests(T, { call, draw, open }) {
   $$('[data-card]').forEach((b) => { b.onclick = () => open(Number(b.dataset.card)); });
-  $$('[data-test]').forEach((b) => { b.onclick = () => { T.test = structuredClone(T.tests.find((t) => t.id === b.dataset.test)); draw(); scrollTo(0, 0); }; });
+  $$('[data-test]').forEach((b) => { b.onclick = () => { T.test = structuredClone(tidy(T.tests.find((t) => t.id === b.dataset.test))); draw(); scrollTo(0, 0); }; });
+  bindTerm(draw);
   if ($('#test-order')) $('#test-order').onclick = () => orderTests(T, { call, draw });
-  if ($('#test-new')) $('#test-new').onclick = () => { T.test = { id: newId(), name: '', date: '', max: 100, scores: {}, fresh: true }; draw(); scrollTo(0, 0); $('#t-name').focus(); };
+  if ($('#test-new')) $('#test-new').onclick = () => { T.test = { id: newId(), term: lastTerm(T), name: '', date: '', max: 100, scores: {}, fresh: true }; draw(); scrollTo(0, 0); $('#t-name').focus(); };
   const f = $('#test'); if (!f) return;
   const cells = $$('[data-score]'), err = $('.err');
   let from = -1; // 방금 저절로 넘어온 앞 칸
   // 맞은 개수로 넣을 때는 칸 옆에 100점으로 바꾼 점수를 보여 준다
-  let unit = T.test.unit || '';
+  let unit = T.test.unit || '', term = T.test.term;
+  $$('[data-term]').forEach((b) => { b.onclick = () => { term = Number(b.dataset.term); T.dirty = true; $$('[data-term]').forEach((x) => x.setAttribute('aria-pressed', x === b)); }; });
   const convert = () => {
     const max = Number($('#t-max').value), count = unit === 'count';
     $('#t-unit').textContent = count ? '전체 문제 수' : '만점';
@@ -129,16 +149,18 @@ export function bindTests(T, { call, draw, open }) {
     if (bad) { err.textContent = `빨간 칸을 고쳐 주세요. 0부터 ${max}까지 넣을 수 있어요.`; bad.focus(); return; }
     if (!Object.keys(scores).length) { err.textContent = '점수를 한 명 이상 넣어 주세요.'; cells[0]?.focus(); return; }
     b.disabled = true;
-    try { T.tests = (await call('saveTest', { test: { id: T.test.id, name, date, max, unit, seq: T.test.seq || 0, scores } })).tests; leave(); toast('점수를 저장했어요'); } catch { b.disabled = false; }
+    try { T.tests = (await call('saveTest', { test: { id: T.test.id, name, date, max, unit, term, seq: T.test.seq || 0, scores } })).tests; pickTerm(term); leave(); toast('점수를 저장했어요'); } catch { b.disabled = false; }
   };
 }
 
 /** 평가 순서 바꾸기: 반 전체에 똑같이 적용된다 */
 function orderTests(T, { call, draw }) {
-  const d = document.createElement('dialog'); let list = inOrder(T.tests);
-  d.innerHTML = '<form><h2>평가 순서 바꾸기</h2><p class="soft">위에 있는 평가가 그래프 왼쪽에 나와요. 반 전체에 똑같이 적용돼요.</p><ol class="order"></ol><div class="row"><button type="button" class="btn" id="o-date">날짜순으로</button><div class="row"><button type="button" class="btn" id="o-close">취소</button><button class="btn main">저장</button></div></div></form>';
+  const d = document.createElement('dialog'), all = inOrder(T.tests), v = viewTerm(T); let list = inView(T, all);
+  const wall = (i, j) => !list[j] || list[i].term !== list[j].term; // 다른 학기로는 넘어가지 않는다
+  d.innerHTML = '<form><h2></h2><p class="soft">위에 있는 평가가 그래프 왼쪽에 나와요. 반 전체에 똑같이 적용돼요.</p><ol class="order"></ol><div class="row"><button type="button" class="btn" id="o-date">날짜순으로</button><div class="row"><button type="button" class="btn" id="o-close">취소</button><button class="btn main">저장</button></div></div></form>';
+  $('h2', d).textContent = `${v ? `${v}학기 ` : ''}평가 순서 바꾸기`;
   const show = (at, up) => {
-    $('.order', d).innerHTML = list.map((t, i) => `<li><span><b>${esc(t.name)}</b>${t.date ? ` <small class="soft">${md(t.date)}</small>` : ''}</span><button type="button" class="btn" data-up="${i}" aria-label="${esc(t.name)} 위로" ${i ? '' : 'disabled'}>▲</button><button type="button" class="btn" data-down="${i}" aria-label="${esc(t.name)} 아래로" ${i < list.length - 1 ? '' : 'disabled'}>▼</button></li>`).join('');
+    $('.order', d).innerHTML = list.map((t, i) => `<li><span><b>${esc(t.name)}</b>${v ? '' : ` <small class="soft">${t.term}학기</small>`}${t.date ? ` <small class="soft">${md(t.date)}</small>` : ''}</span><button type="button" class="btn" data-up="${i}" aria-label="${esc(t.name)} 위로" ${wall(i, i - 1) ? 'disabled' : ''}>▲</button><button type="button" class="btn" data-down="${i}" aria-label="${esc(t.name)} 아래로" ${wall(i, i + 1) ? 'disabled' : ''}>▼</button></li>`).join('');
     const move = (i, j) => { [list[i], list[j]] = [list[j], list[i]]; show(j, j < i); };
     $$('[data-up]', d).forEach((b) => { b.onclick = () => move(Number(b.dataset.up), Number(b.dataset.up) - 1); });
     $$('[data-down]', d).forEach((b) => { b.onclick = () => move(Number(b.dataset.down), Number(b.dataset.down) + 1); });
@@ -147,7 +169,7 @@ function orderTests(T, { call, draw }) {
   show(); document.body.append(d); d.showModal(); d.onclose = () => d.remove();
   $('#o-close', d).onclick = () => d.close();
   $('#o-date', d).onclick = () => { list = inOrder(list.map((t) => ({ ...t, seq: 0 }))); show(); };
-  $('form', d).onsubmit = async (e) => { e.preventDefault(); const b = $('.main', d); b.disabled = true; try { T.tests = (await call('orderTests', { ids: list.map((t) => t.id) })).tests; d.close(); draw(); toast('순서를 바꿨어요'); } catch { b.disabled = false; } };
+  $('form', d).onsubmit = async (e) => { e.preventDefault(); const b = $('.main', d); let n = 0; b.disabled = true; try { T.tests = (await call('orderTests', { ids: all.map((t) => (list.some((x) => x.id === t.id) ? list[n++] : t).id) })).tests; d.close(); draw(); toast('순서를 바꿨어요'); } catch { b.disabled = false; } };
 }
 
 // ---------- 학생 카드 ----------
@@ -155,21 +177,21 @@ export function cardView(T, k, { adviceOf, moreButton }) {
   const r = T.rec, from = new Date(); from.setDate(from.getDate() - 28);
   const days = r.days.filter((d) => d.date >= today(from)), sum = (f) => days.reduce((a, d) => a + f(d), 0), plus = Object.entries(r.extra || {}).filter(([d]) => d >= today(from)).reduce((a, [, n]) => a + n, 0);
   const facts = [['푼 날', `${days.length}일`], ['한 번에 맞힘', days.length ? `${Math.round(100 * sum((d) => d.score) / sum((d) => d.total))}%` : '없음'], ['하루 걸린 시간', days.length ? took(Math.round(sum((d) => d.ms) / days.length / 1000)) : '없음'], ['더 푼 문제', `${plus}개`]];
-  const pts = pointsOf(T.tests, T.kids, k.no), live = T.kids.filter((x) => x.active || x.no === k.no), at = live.findIndex((x) => x.no === k.no), prev = live[at - 1], next = live[at + 1];
+  const every = pointsOf(T.tests, T.kids, k.no), pts = inView(T, every), v = viewTerm(T), live = T.kids.filter((x) => x.active || x.no === k.no), at = live.findIndex((x) => x.no === k.no), prev = live[at - 1], next = live[at + 1];
   const weak = adviceOf(k).weak, rc = recent(T.stats?.[k.no]), slips = {}; for (const x of Object.values(rc)) for (const [m, n] of Object.entries(x.m)) if (MISTAKES[m]) slips[m] = (slips[m] || 0) + n;
-  const top = Object.entries(slips).sort((a, b) => b[1] - a[1]).slice(0, 4), behind = pts.filter((p) => p.me !== null && p.avg - p.me >= 10).sort((a, b) => (b.avg - b.me) - (a.avg - a.me)).slice(0, 3), types = STAGES.filter((s) => rc[s.id]);
+  const top = Object.entries(slips).sort((a, b) => b[1] - a[1]).slice(0, 4), behind = every.filter((p) => p.me !== null && p.avg - p.me >= 10).sort((a, b) => (b.avg - b.me) - (a.avg - a.me)).slice(0, 3), types = STAGES.filter((s) => rc[s.id]);
   return `<div class="cardtop"><button class="link" id="c-back">명단으로</button><div class="row"><button class="btn" data-go="${prev?.no ?? ''}" ${prev ? '' : 'disabled'}>앞 학생</button><button class="btn" data-go="${next?.no ?? ''}" ${next ? '' : 'disabled'}>다음 학생</button><button class="btn" id="c-set">학생 설정</button></div></div>
   <h1>${Number(k.no)}번 ${esc(k.name)}</h1>
   <div class="cards">
     <section class="span"><h2>보충이 필요한 부분</h2>
       ${weak.length ? `<div class="need">${weak.map((x) => { const s = byId[x.s]; return `<article>${rod(s)}<div><b>${esc(s.name)}</b><p>최근 ${x.n}문제 가운데 ${x.ok}문제를 한 번에 맞혔어요.${x.slip ? ` ${MISTAKES[x.slip][0]} 실수가 많아요.` : ''}${x.more ? ' 문제를 더 넣고 있어요.' : ''}</p></div>${x.more ? '<span></span>' : moreButton(k, x)}</article>`; }).join('')}</div>` : `<p class="soft">${types.length ? '매일 연산에서 눈에 띄게 약한 계산은 없어요.' : '매일 연산 기록이 쌓이면 약한 계산을 찾아 여기에 보여 줘요.'}</p>`}
       ${top.length ? `<p><b>자주 하는 실수</b> ${top.map(([m, n]) => `${esc(MISTAKES[m][0])} ${n}문제`).join(', ')}</p>` : ''}
-      ${behind.length ? `<p><b>반 평균보다 10점 이상 낮은 평가</b> ${behind.map((p) => `${esc(p.name)} ${p.score}점(평균 ${p.avgScore}점)`).join(', ')}</p>` : ''}</section>
+      ${behind.length ? `<p><b>반 평균보다 10점 이상 낮은 평가</b> ${behind.map((p) => `${p.term}학기 ${esc(p.name)} ${p.score}점(평균 ${p.avgScore}점)`).join(', ')}</p>` : ''}</section>
     <section><h2>매일 연산 <span class="soft small">최근 4주</span></h2><dl class="facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl><div id="c-cal"></div></section>
     <section><h2>계산마다 한 번에 맞힌 비율</h2>${types.length ? `<div class="bars one">${types.map((s) => { const { n, ok } = rc[s.id]; return `<div class="${weak.some((x) => x.s === s.id) ? 'weak' : ''}"><span>${esc(s.name)}</span><i style="--c:var(--${s.op});--p:${Math.round(100 * ok / n)}%"></i><small>${n}문제 중 ${ok}</small></div>`; }).join('')}</div>` : '<p class="soft">아직 푼 문제가 없어요.</p>'}${types.length ? fixView(k, remedy(rc), moreButton) : ''}</section>
-    <section class="span"><div class="row"><h2>단원평가 <span class="soft small">100점 기준</span></h2><div class="row">${pts.length > 1 ? '<button class="btn" id="c-order">순서 바꾸기</button>' : ''}<button class="btn" id="c-test">새 평가 추가</button></div></div>
-      ${pts.length ? `<div class="legend"><span class="me">${esc(k.name)}</span><span class="avg">반 평균</span></div><div class="chart" id="c-chart"></div>
-      <div class="sheet"><table class="mine"><thead><tr><th>평가</th><th>날짜</th><th>점수</th><th>반 평균</th></tr></thead><tbody>${pts.map((p) => `<tr><th>${esc(p.name)}</th><td>${p.date ? md(p.date) : ''}</td><td><input data-one="${esc(p.id)}" inputmode="decimal" autocomplete="off" value="${p.raw ?? ''}" aria-label="${esc(p.name)} ${p.unit === 'count' ? '맞은 개수' : '점수'}"> / ${p.max}${p.unit === 'count' ? `문제${p.score === null ? '' : ` <b>${p.score}점</b>`}` : ''}</td><td>${p.avgScore ?? ''}</td></tr>`).join('')}</tbody></table></div><p class="soft small">점수를 고치면 바로 저장돼요.</p>` : '<p class="soft">아직 넣은 평가가 없어요. 새 평가를 추가하면 점수 변화를 꺾은선으로 보여 줘요.</p>'}</section>
+    <section class="span"><div class="row"><h2>단원평가 <span class="soft small">100점 기준</span></h2><div class="row">${pts.length > 1 ? '<button class="btn" id="c-order">순서 바꾸기</button>' : ''}<button class="btn" id="c-test">새 평가 추가</button></div></div>${every.length ? termSeg(T) : ''}
+    ${pts.length ? `<div class="legend"><span class="me">${esc(k.name)}</span><span class="avg">반 평균</span></div><div class="chart" id="c-chart"></div>
+      <div class="sheet"><table class="mine"><thead><tr><th>평가</th><th>날짜</th><th>점수</th><th>반 평균</th></tr></thead><tbody>${pts.map((p) => `<tr><th>${esc(p.name)}${v ? '' : ` <small class="soft">${p.term}학기</small>`}</th><td>${p.date ? md(p.date) : ''}</td><td><input data-one="${esc(p.id)}" inputmode="decimal" autocomplete="off" value="${p.raw ?? ''}" aria-label="${esc(p.name)} ${p.unit === 'count' ? '맞은 개수' : '점수'}"> / ${p.max}${p.unit === 'count' ? `문제${p.score === null ? '' : ` <b>${p.score}점</b>`}` : ''}</td><td>${p.avgScore ?? ''}</td></tr>`).join('')}</tbody></table></div><p class="soft small">점수를 고치면 바로 저장돼요.</p>` : every.length ? `<p class="soft">${v}학기에 넣은 평가가 없어요.</p>` : '<p class="soft">아직 넣은 평가가 없어요. 새 평가를 추가하면 점수 변화를 꺾은선으로 보여 줘요.</p>'}</section>
     <section><h2>교사 메모</h2><form id="memo-f" class="memo"><textarea id="c-memo" rows="3" maxlength="2000" placeholder="수업 태도, 상담 내용, 보충 계획 등" aria-label="새 메모">${esc(T.drafts[k.no]?.text || '')}</textarea><div class="row"><span class="soft small">점수와 메모는 선생님 화면에만 보여요.</span><button class="btn main">${T.drafts[k.no]?.id ? '고친 메모 저장' : '메모 저장'}</button></div></form>
       <ul class="memos">${[...r.memos || []].sort((a, b) => byDate(b, a)).map((m) => `<li><time>${md(m.date)}</time><p>${esc(m.text)}</p><div><button class="link" data-edit="${esc(m.id)}">고치기</button><button class="link" data-del="${esc(m.id)}">지우기</button></div></li>`).join('') || '<li class="soft">아직 메모가 없어요.</li>'}</ul></section>
     <section><h2>오답 노트</h2><div id="c-nb" class="nb"></div></section>
@@ -189,7 +211,7 @@ export function bindCard(T, k, { call, draw, open, settings, newTest }) {
   $('#c-set').onclick = () => settings(k); $('#c-test').onclick = newTest; if ($('#c-order')) $('#c-order').onclick = () => orderTests(T, { call, draw });
   const older = T.rec.since ? { since: T.rec.since, get: () => call('history', { no: k.no }) } : null;
   calendar($('#c-cal'), T.rec.days, T.rec.extra, (date) => call('dayLog', { no: k.no, date }).catch((e) => ({ items: [], more: [], failed: say(e) })), T.rec.notes, older); notebook($('#c-nb'), T.rec.notes, { teacher: true, older });
-  if ($('#c-chart')) scoreChart($('#c-chart'), pointsOf(T.tests, T.kids, k.no), k.name);
+  if ($('#c-chart')) scoreChart($('#c-chart'), inView(T, pointsOf(T.tests, T.kids, k.no)), k.name); bindTerm(draw);
   $$('[data-one]').forEach((i) => {
     i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); i.blur(); } };
     i.onchange = async () => {

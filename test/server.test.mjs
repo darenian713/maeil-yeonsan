@@ -191,7 +191,7 @@ test('더 풀기: 하루 기록은 그대로 두고, 더 푼 수와 계산별 �
 
 test('단원평가와 메모: 교사만 읽고 쓰고, 고치고 지울 수 있고, 학생에게는 가지 않는다', () => {
   const w = ready(), T = (o) => w.post({ teacher: w.teacher, ...o }), t = { id: 'abcd1', date: '2027-02-09', name: '3단원 곱셈과 나눗셈', max: 100, scores: { 5: 85, 6: 40.5, 7: 101, 8: -1, 0: 3, x: 3, 9: '' } };
-  assert.deepEqual(T({ action: 'saveTest', test: t }).tests, [{ ...t, scores: { 5: 85, 6: 40.5 }, seq: 0, unit: '' }]);
+  assert.deepEqual(T({ action: 'saveTest', test: t }).tests, [{ ...t, scores: { 5: 85, 6: 40.5 }, seq: 0, unit: '', term: 0 }]);
   assert.deepEqual(T({ action: 'saveTest', test: { ...t, scores: { 5: 90 } } }).tests[0].scores, { 5: 90 }); T({ action: 'saveTest', test: { ...t, id: 'abcd2', name: '4단원' } });
   for (const bad of [{ id: '../x' }, { date: 'x' }, { name: ' ' }, { max: 0 }]) assert.equal(T({ action: 'saveTest', test: { ...t, ...bad } }).error, 'bad_input');
   T({ action: 'saveStudent', no: 6, name: '라마바' });
@@ -256,4 +256,13 @@ test('단원평가: 날짜 없이, 맞은 개수로 넣고, 정한 순서를 지
   r = post({ action: 'orderTests', ids: [c.id, 'old00', id('2027-01-10')] }); assert.equal(names(r), 'ㄷㄴㄱ');
   assert.equal(names(save({ ...c, scores: { 5: 16 } })), 'ㄷㄴㄱ'); assert.equal(names(save({ id: id('2026-01-01'), name: 'ㄹ' })), 'ㄷㄴㄱㄹ'); // 고쳐도 그대로, 새것은 맨 뒤
   assert.equal(save({ id: 'abcd', name: 'x', date: '2월' }).error, 'bad_input'); assert.equal(w.post({ action: 'orderTests', ids: [] }).error, 'unauthorized');
+});
+
+test('단원평가 학기: 예전 이름의 4-2를 읽어 정리하고, 학기끼리 모은다', async () => {
+  const { inOrder, tidy } = await import('../js/card.js'), w = ready(), T = (o) => w.post({ teacher: w.teacher, ...o });
+  const n = (name, date = '2026-12-02') => { const t = tidy({ id: 'aaaa', name, date }); return [t.term, t.name]; };
+  assert.deepEqual(n('4-2 / 3.소수의 덧셈과 뺄셈'), [2, '3.소수의 덧셈과 뺄셈']); assert.deepEqual(n('4-2 /4. 사각형'), [2, '4. 사각형']); assert.deepEqual(n('4-1 3단원'), [1, '3단원']); assert.deepEqual(n('4-1'), [2, '4-1']);
+  assert.deepEqual(n('3단원', '2026-05-02'), [1, '3단원']); assert.deepEqual(n('3단원', '2027-01-02'), [2, '3단원']); assert.deepEqual(n('4-12 어림', '2026-05-02'), [1, '4-12 어림']);
+  const save = (id, name, term) => T({ action: 'saveTest', test: { id, name, term, max: 100, date: '', scores: { 5: 1 } } });
+  save('aaaa', 'ㄴ', 2); const r = save('bbbb', 'ㄱ', 1); assert.equal(inOrder(r.tests).map((t) => t.name + t.term).join(), 'ㄱ1,ㄴ2'); assert.equal(save('cccc', 'x', 7).tests[2].term, 0);
 });
