@@ -175,3 +175,9 @@ test('보충 추천: 80%보다 낮은 계산을 낮은 것부터, 다 잘하면 
   assert.match(r[1].how, /받아올린 수/); assert.equal(remedy({ s11: R(4, 3, { quo: 1 }), s10: R(9, 9) })[0].first, null); // 앞 계산을 잘하면 돌아가지 않는다
   for (const k of Object.keys(MISTAKES)) assert.ok(remedy({ s9: R(3, 0, { [k]: 1 }) })[0].how, k);
 });
+
+test('단원평가 점수: 더 쓸 숫자가 없을 때만 다음 학생으로 넘어간다', async () => {
+  const { full } = await import('../js/card.js'), on = (max, list) => list.filter((t) => full(t, max));
+  assert.deepEqual(on(100, ['', '0', '7', '10', '11', '75', '100', '101', '75.', '75.5', 'a']), ['0', '11', '75', '100', '75.5']);
+  assert.deepEqual(on(20, ['1', '2', '3', '20', '21']), ['3', '20']);
+});

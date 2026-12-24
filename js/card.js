@@ -12,6 +12,8 @@ const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.
 const round = (n) => Math.round(n * 10) / 10;
 /** 점수 글을 수로. 빈칸은 null, 잘못 쓴 것은 NaN */
 export const scoreOf = (t, max) => { const s = String(t).trim(); if (!s) return null; const n = /^\d{1,4}(\.\d)?$/.test(s) ? Number(s) : NaN; return n <= max ? n : NaN; };
+/** 더 쓸 숫자가 없는 점수인지. 만점이 100이면 75와 100은 끝, 7과 10은 뒤에 더 쓸 수 있다 */
+export const full = (t, max) => { const n = scoreOf(t, max); return n !== null && !Number.isNaN(n) && (String(t).includes('.') || n === 0 || n * 10 > max); };
 /** 평가 하나의 반 평균(만점 그대로). 명단에서 쓰는 학생만 */
 export const average = (test, kids) => { const v = kids.filter((k) => k.active).map((k) => test.scores[k.no]).filter((x) => x !== undefined); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 /** 꺾은선에 쓸 점들. 만점이 달라도 견줄 수 있게 100점 기준으로 바꾼다 */
@@ -60,7 +62,7 @@ export function testsView(T) {
 }
 function editView(T) {
   const t = T.test, kids = T.kids.filter((k) => k.active);
-  return `<form id="test" class="testform" novalidate><div class="head"><div><h1>${t.fresh ? '새 평가 추가' : '점수 고치기'}</h1><p class="soft">점수를 쓰고 엔터를 누르면 다음 학생으로 가요. 엑셀에서 점수 칸을 복사해 첫 학생 칸에 붙여 넣어도 돼요.</p></div></div>
+  return `<form id="test" class="testform" novalidate><div class="head"><div><h1>${t.fresh ? '새 평가 추가' : '점수 고치기'}</h1><p class="soft">점수를 쓰면 다음 학생으로 저절로 넘어가요. 10점이나 한 자리 점수는 쓰고 엔터를 눌러요. 엑셀에서 점수 칸을 복사해 첫 학생 칸에 붙여 넣어도 돼요.</p></div></div>
     <div class="tri"><label class="field">평가 이름<input id="t-name" maxlength="40" value="${esc(t.name)}" placeholder="예: 4-1 3단원 곱셈과 나눗셈"></label><label class="field">날짜<input id="t-date" type="date" value="${esc(t.date)}"></label><label class="field">만점<input id="t-max" inputmode="numeric" value="${esc(t.max)}"></label></div>
     <div class="marks">${kids.map((k) => `<label><span>${Number(k.no)} ${esc(k.name)}</span><input data-score="${Number(k.no)}" inputmode="decimal" autocomplete="off" value="${esc(t.scores[k.no] ?? '')}"></label>`).join('')}</div>
     <p class="soft small">시험을 안 본 학생은 비워 두세요. 평균에서 빠져요.</p><p class="err" role="alert"></p>
@@ -74,8 +76,20 @@ export function bindTests(T, { call, draw, open }) {
   if ($('#test-new')) $('#test-new').onclick = () => { T.test = { id: newId(), name: '', date: today(), max: 100, scores: {}, fresh: true }; draw(); scrollTo(0, 0); $('#t-name').focus(); };
   const f = $('#test'); if (!f) return;
   const cells = $$('[data-score]'), err = $('.err');
+  let from = -1; // 방금 저절로 넘어온 앞 칸
   f.oninput = (e) => { T.dirty = true; e.target.classList.remove('bad'); };
   cells.forEach((c, i) => {
+    c.addEventListener('input', (e) => {
+      from = -1;
+      if (e.isComposing || !/^insert(Text|CompositionText)$/.test(e.inputType) || c.selectionStart !== c.value.length || !cells[i + 1] || !full(c.value, Number($('#t-max').value))) return;
+      cells[i + 1].focus(); cells[i + 1].select(); from = i;
+    });
+    // 75.5처럼 소수점을 이어 쓰면 앞 칸으로 돌아가서 붙인다
+    c.addEventListener('beforeinput', (e) => {
+      if (e.data !== '.' || from !== i - 1 || from < 0 || cells[from].value.includes('.')) return;
+      e.preventDefault(); const p = cells[from]; p.value += '.'; p.focus(); p.setSelectionRange(p.value.length, p.value.length); from = -1;
+    });
+    c.addEventListener('pointerdown', () => { from = -1; });
     c.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); (cells[i + 1] || $('.btn.main', f)).focus(); cells[i + 1]?.select(); } };
     c.onpaste = (e) => { const list = e.clipboardData.getData('text').replace(/\r?\n$/, '').split(/\r?\n/); if (list.length < 2) return; e.preventDefault(); list.forEach((v, k) => { if (cells[i + k]) cells[i + k].value = v.split('\t').at(-1).trim(); }); T.dirty = true; };
   });
