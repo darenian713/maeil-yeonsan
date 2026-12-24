@@ -4,6 +4,7 @@ import { $, $$, esc, app, mem, rod, took, toast } from './ui.js';
 import { calendar, notebook } from './records.js';
 import { MISTAKES } from './calc.js';
 import { say } from './api.js';
+import { koButton, bindKo } from './hangul.js';
 import { recent, remedy } from './practice.js';
 
 export const md = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
@@ -89,7 +90,7 @@ function editView(T) {
   const t = T.test, count = t.unit === 'count', kids = T.kids.filter((k) => k.active);
   return `<form id="test" class="testform" novalidate><div class="head"><div><h1>${t.fresh ? '새 평가 추가' : '점수 고치기'}</h1><p class="soft">점수를 쓰면 다음 학생으로 저절로 넘어가요. 바로 넘어가지 않으면 엔터를 눌러요. 엑셀에서 점수 칸을 복사해 첫 학생 칸에 붙여 넣어도 돼요.</p></div></div>
     <div class="seg term" role="group" aria-label="학기">${[1, 2].map((n) => `<button type="button" data-term="${n}" aria-pressed="${n === t.term}">${n}학기</button>`).join('')}</div>
-    <div class="tri"><label class="field">평가 이름<input id="t-name" maxlength="40" value="${esc(t.name)}" placeholder="예: 3단원 곱셈과 나눗셈"></label><label class="field"><span>날짜 <small class="soft">안 써도 돼요</small></span><input id="t-date" type="date" value="${esc(t.date)}"></label><label class="field"><span id="t-unit">${count ? '전체 문제 수' : '만점'}</span><input id="t-max" inputmode="numeric" value="${esc(t.max)}"></label></div>
+    <div class="tri"><label class="field"><span>평가 이름 ${koButton('t-name')}</span><input id="t-name" maxlength="40" value="${esc(t.name)}" placeholder="예: 3단원 곱셈과 나눗셈"></label><label class="field"><span>날짜 <small class="soft">안 써도 돼요</small></span><input id="t-date" type="date" value="${esc(t.date)}"></label><label class="field"><span id="t-unit">${count ? '전체 문제 수' : '만점'}</span><input id="t-max" inputmode="numeric" value="${esc(t.max)}"></label></div>
     <div class="how"><div class="seg" role="group" aria-label="점수 넣는 방법"><button type="button" data-unit="" aria-pressed="${!count}">점수로 넣기</button><button type="button" data-unit="count" aria-pressed="${count}">맞은 개수로 넣기</button></div><p class="soft small" id="t-how"></p></div>
     <div class="marks">${kids.map((k) => `<label><span>${Number(k.no)} ${esc(k.name)}</span><output class="soft small"></output><input data-score="${Number(k.no)}" inputmode="decimal" autocomplete="off" value="${esc(t.scores[k.no] ?? '')}"></label>`).join('')}</div>
     <p class="soft small">시험을 안 본 학생은 비워 두세요. 평균에서 빠져요.</p><p class="err" role="alert"></p>
@@ -104,6 +105,7 @@ export function bindTests(T, { call, draw, open }) {
   if ($('#test-order')) $('#test-order').onclick = () => orderTests(T, { call, draw });
   if ($('#test-new')) $('#test-new').onclick = () => { T.test = { id: newId(), term: lastTerm(T), name: '', date: '', max: 100, scores: {}, fresh: true }; draw(); scrollTo(0, 0); $('#t-name').focus(); };
   const f = $('#test'); if (!f) return;
+  bindKo(f);
   const cells = $$('[data-score]'), err = $('.err');
   let from = -1; // 방금 저절로 넘어온 앞 칸
   // 맞은 개수로 넣을 때는 칸 옆에 100점으로 바꾼 점수를 보여 준다
@@ -192,7 +194,7 @@ export function cardView(T, k, { adviceOf, moreButton }) {
     <section class="span"><div class="row"><h2>단원평가 <span class="soft small">100점 기준</span></h2><div class="row">${pts.length > 1 ? '<button class="btn" id="c-order">순서 바꾸기</button>' : ''}<button class="btn" id="c-test">새 평가 추가</button></div></div>${every.length ? termSeg(T) : ''}
     ${pts.length ? `<div class="legend"><span class="me">${esc(k.name)}</span><span class="avg">반 평균</span></div><div class="chart" id="c-chart"></div>
       <div class="sheet"><table class="mine"><thead><tr><th>평가</th><th>날짜</th><th>점수</th><th>반 평균</th></tr></thead><tbody>${pts.map((p) => `<tr><th>${esc(p.name)}${v ? '' : ` <small class="soft">${p.term}학기</small>`}</th><td>${p.date ? md(p.date) : ''}</td><td><input data-one="${esc(p.id)}" inputmode="decimal" autocomplete="off" value="${p.raw ?? ''}" aria-label="${esc(p.name)} ${p.unit === 'count' ? '맞은 개수' : '점수'}"> / ${p.max}${p.unit === 'count' ? `문제${p.score === null ? '' : ` <b>${p.score}점</b>`}` : ''}</td><td>${p.avgScore ?? ''}</td></tr>`).join('')}</tbody></table></div><p class="soft small">점수를 고치면 바로 저장돼요.</p>` : every.length ? `<p class="soft">${v}학기에 넣은 평가가 없어요.</p>` : '<p class="soft">아직 넣은 평가가 없어요. 새 평가를 추가하면 점수 변화를 꺾은선으로 보여 줘요.</p>'}</section>
-    <section><h2>교사 메모</h2><form id="memo-f" class="memo"><textarea id="c-memo" rows="3" maxlength="2000" placeholder="수업 태도, 상담 내용, 보충 계획 등" aria-label="새 메모">${esc(T.drafts[k.no]?.text || '')}</textarea><div class="row"><span class="soft small">점수와 메모는 선생님 화면에만 보여요.</span><button class="btn main">${T.drafts[k.no]?.id ? '고친 메모 저장' : '메모 저장'}</button></div></form>
+    <section><h2>교사 메모</h2><form id="memo-f" class="memo"><textarea id="c-memo" rows="3" maxlength="2000" placeholder="수업 태도, 상담 내용, 보충 계획 등" aria-label="새 메모">${esc(T.drafts[k.no]?.text || '')}</textarea><div class="row"><span class="soft small">점수와 메모는 선생님 화면에만 보여요. ${koButton('c-memo')}</span><button class="btn main">${T.drafts[k.no]?.id ? '고친 메모 저장' : '메모 저장'}</button></div></form>
       <ul class="memos">${[...r.memos || []].sort((a, b) => byDate(b, a)).map((m) => `<li><time>${md(m.date)}</time><p>${esc(m.text)}</p><div><button class="link" data-edit="${esc(m.id)}">고치기</button><button class="link" data-del="${esc(m.id)}">지우기</button></div></li>`).join('') || '<li class="soft">아직 메모가 없어요.</li>'}</ul></section>
     <section><h2>오답 노트</h2><div id="c-nb" class="nb"></div></section>
   </div>`;
@@ -222,6 +224,7 @@ export function bindCard(T, k, { call, draw, open, settings, newTest }) {
       try { T.tests = (await call('saveTest', { test: t })).tests; draw(); toast('점수를 저장했어요'); } catch { i.disabled = false; }
     };
   });
+  bindKo($('#memo-f'));
   const box = $('#c-memo'), draft = T.drafts[k.no] || {};
   box.oninput = () => { T.drafts[k.no] = { ...T.drafts[k.no], text: box.value }; };
   $('#memo-f').onsubmit = async (e) => {

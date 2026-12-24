@@ -5,6 +5,7 @@ import { $, $$, esc, math, took, app, mem, toast, rod, gate } from './ui.js';
 import { testsView, bindTests, cardView, bindCard } from './card.js';
 import { parseRoster, slips } from './roster.js';
 import { MISTAKES } from './calc.js';
+import { koButton, bindKo } from './hangul.js';
 import { advise, countOf, COUNT } from './practice.js';
 
 const T = { token: null, cls: null, kids: [], draft: null, count: COUNT.base, tab: 'pick', past: [], stats: null, all: false, grade: 0, tests: [], test: null, dirty: false, card: null, rec: null, drafts: {} };
@@ -161,13 +162,14 @@ function kid(k) {
   const v = k ? clone(k) : { no: Math.max(0, ...T.kids.map((x) => x.no)) + 1, name: '', active: true, over: {} };
   const d = document.createElement('dialog');
   d.innerHTML = `<form method="dialog"><div class="row"><h2>${isNew ? '학생 추가' : `${Number(v.no)}번 ${esc(v.name)} 설정`}</h2></div>
-    <div class="two"><label class="field">번호<input id="kid-no" type="number" min="1" max="99" value="${Number(v.no)}" ${isNew ? '' : 'disabled'}></label><label class="field">이름<input id="kid-name" maxlength="20" value="${esc(v.name)}"></label></div>
+    <div class="two"><label class="field">번호<input id="kid-no" type="number" min="1" max="99" value="${Number(v.no)}" ${isNew ? '' : 'disabled'}></label><label class="field"><span>이름 ${koButton('kid-name')}</span><input id="kid-name" maxlength="20" value="${esc(v.name)}"></label></div>
     <div class="field">이 학생만 다르게 내기<div id="ov-g"></div><div class="ov">${STAGES.map((s) => `<div data-grade="${s.grade}">${rod(s)}<span>${esc(s.name)}</span><select data-ov="${s.id}" id="ov-${s.id}" aria-label="${esc(s.name)}"><option value="">반과 같게</option><option value="more" ${v.over[s.id] === 'more' ? 'selected' : ''}>더 넣기</option><option value="on" ${v.over[s.id] === 'on' ? 'selected' : ''}>넣기</option><option value="off" ${v.over[s.id] === 'off' ? 'selected' : ''}>빼기</option></select></div>`).join('')}</div></div>
     ${isNew ? '' : `<div class="row"><div><b>비밀번호</b><p class="soft small" id="pin-out">저장된 비밀번호는 볼 수 없어요. 잊었으면 새로 만들어요.</p></div><button type="button" class="btn" id="pin-new">새로 만들기</button></div>
     <label class="row" style="justify-content:flex-start;min-height:44px"><input type="checkbox" id="kid-on" style="width:22px;height:22px;accent-color:var(--main)" ${v.active ? 'checked' : ''}>이 학생이 앱을 써요</label>`}
     <p class="err" role="alert"></p><div class="row" style="justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>닫기</button><button type="button" class="btn main" id="kid-save">저장</button></div></form>`;
   document.body.append(d); d.showModal();
   d.onclose = () => d.remove();
+  bindKo(d);
   const showGrade = (g) => {
     $('#ov-g', d).innerHTML = badges(g, (x) => STAGES.filter((s) => s.grade === x && v.over[s.id]).length, '따로');
     $$('.ov [data-grade]', d).forEach((x) => { x.hidden = Number(x.dataset.grade) !== g; });
@@ -220,11 +222,12 @@ function password() {
 function bulk() {
   const d = document.createElement('dialog');
   d.innerHTML = `<form><h2>명단 붙여 넣기</h2><p class="soft">한 줄에 한 명씩, 엑셀이나 한글에서 번호와 이름을 복사해 붙여 넣어요. 이름만 넣으면 1번부터 차례로 번호를 매겨요.</p>
-    <label class="field">명단<textarea id="roster" rows="9" placeholder="1 김하늘&#10;2 이도윤&#10;3 박서아"></textarea></label>
+    <label class="field"><span>명단 ${koButton('roster')}</span><textarea id="roster" rows="9" placeholder="1 김하늘&#10;2 이도윤&#10;3 박서아"></textarea></label>
     <div id="look" class="small" aria-live="polite"></div><p class="soft small">비밀번호는 저절로 만들어져요. 직접 정하려면 이름 뒤에 숫자 네 자리를 적어요.</p>
     <p class="err" role="alert"></p><div class="row" style="justify-content:flex-end"><button type="button" class="btn" id="bulk-close">닫기</button><button class="btn main" disabled>추가</button></div></form>`;
   document.body.append(d); d.showModal(); d.onclose = () => d.remove();
   const go = $('.main', d);
+  bindKo(d);
   let r = { list: [], errors: [], skipped: [] };
   $('#roster', d).oninput = (e) => {
     r = parseRoster(e.target.value, T.kids.map((k) => k.no));

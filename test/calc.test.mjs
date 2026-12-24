@@ -181,3 +181,8 @@ test('단원평가 점수: 더 쓸 숫자가 없을 때만 다음 학생으로 �
   assert.deepEqual(on(100, ['', '0', '7', '10', '11', '75', '100', '101', '75.', '75.5', 'a']), ['0', '11', '75', '100', '75.5']);
   assert.deepEqual(on(20, ['1', '2', '3', '20', '21']), ['3', '20']);
 });
+
+test('영문 글쇠를 한글로: 받침과 다음 글자, 겹모음, 겹받침, 된소리', async () => {
+  const { gather, jamoOf } = await import('../js/hangul.js'), ko = (t) => t.split(' ').map((w) => gather([...w].map((c) => jamoOf(c, c !== c.toLowerCase()))).map((x) => x.ch).join('')).join(' ');
+  for (const [en, han] of [['rhqtpa', '곱셈'], ['tkrkrgud', '사각형'], ['thtndml ejttparhk Qoftpa', '소수의 덧셈과 뺄셈'], ['RjRdmstjsrmfovm', '꺾은선그래프'], ['ekfrdl djqtek dksgdk', '닭이 없다 않아'], ['dhkdnjdmldhl', '와워의외'], ['zz', 'ㅋㅋ'], ['sprktk', '넥ㅏ사'.replace('넥ㅏ', '네가')], ['djqtdj', '없어'], ['RjwuTek', '꺼졌다']]) assert.equal(ko(en), han);
+});
