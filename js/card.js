@@ -3,7 +3,7 @@ import { STAGES, byId, today } from './stages.js';
 import { $, $$, esc, app, rod, took, toast } from './ui.js';
 import { calendar, notebook } from './records.js';
 import { MISTAKES } from './calc.js';
-import { recent } from './practice.js';
+import { recent, remedy } from './practice.js';
 
 export const md = (d) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
 const newId = () => Date.now().toString(36);
@@ -113,7 +113,7 @@ export function cardView(T, k, { adviceOf, moreButton }) {
       ${top.length ? `<p><b>자주 하는 실수</b> ${top.map(([m, n]) => `${esc(MISTAKES[m][0])} ${n}문제`).join(', ')}</p>` : ''}
       ${behind.length ? `<p><b>반 평균보다 10점 이상 낮은 평가</b> ${behind.map((p) => `${esc(p.name)} ${round(p.raw)}점(평균 ${round(p.avgRaw)}점)`).join(', ')}</p>` : ''}</section>
     <section><h2>매일 연산 <span class="soft small">최근 4주</span></h2><dl class="facts">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl><div id="c-cal"></div></section>
-    <section><h2>계산마다 한 번에 맞힌 비율</h2>${types.length ? `<div class="bars one">${types.map((s) => { const { n, ok } = rc[s.id]; return `<div class="${weak.some((x) => x.s === s.id) ? 'weak' : ''}"><span>${esc(s.name)}</span><i style="--c:var(--${s.op});--p:${Math.round(100 * ok / n)}%"></i><small>${n}문제 중 ${ok}</small></div>`; }).join('')}</div>` : '<p class="soft">아직 푼 문제가 없어요.</p>'}</section>
+    <section><h2>계산마다 한 번에 맞힌 비율</h2>${types.length ? `<div class="bars one">${types.map((s) => { const { n, ok } = rc[s.id]; return `<div class="${weak.some((x) => x.s === s.id) ? 'weak' : ''}"><span>${esc(s.name)}</span><i style="--c:var(--${s.op});--p:${Math.round(100 * ok / n)}%"></i><small>${n}문제 중 ${ok}</small></div>`; }).join('')}</div>` : '<p class="soft">아직 푼 문제가 없어요.</p>'}${types.length ? fixView(k, remedy(rc), moreButton) : ''}</section>
     <section class="span"><div class="row"><h2>단원평가 <span class="soft small">100점 기준</span></h2><button class="btn" id="c-test">새 평가 추가</button></div>
       ${pts.length ? `<div class="legend"><span class="me">${esc(k.name)}</span><span class="avg">반 평균</span></div><div class="chart" id="c-chart"></div>
       <div class="sheet"><table class="mine"><thead><tr><th>평가</th><th>날짜</th><th>점수</th><th>반 평균</th></tr></thead><tbody>${[...pts].reverse().map((p) => `<tr><th>${esc(p.name)}</th><td>${md(p.date)}</td><td><input data-one="${esc(p.id)}" inputmode="decimal" autocomplete="off" value="${p.raw ?? ''}" aria-label="${esc(p.name)} 점수"> / ${p.max}</td><td>${p.avg === null ? '' : round(p.avgRaw)}</td></tr>`).join('')}</tbody></table></div><p class="soft small">점수를 고치면 바로 저장돼요.</p>` : '<p class="soft">아직 넣은 평가가 없어요. 새 평가를 추가하면 점수 변화를 꺾은선으로 보여 줘요.</p>'}</section>
@@ -121,6 +121,13 @@ export function cardView(T, k, { adviceOf, moreButton }) {
       <ul class="memos">${[...r.memos || []].sort((a, b) => byDate(b, a)).map((m) => `<li><time>${md(m.date)}</time><p>${esc(m.text)}</p><div><button class="link" data-edit="${esc(m.id)}">고치기</button><button class="link" data-del="${esc(m.id)}">지우기</button></div></li>`).join('') || '<li class="soft">아직 메모가 없어요.</li>'}</ul></section>
     <section><h2>오답 노트</h2><div id="c-nb" class="nb"></div></section>
   </div>`;
+}
+/** 비율 아래의 보충 추천 */
+function fixView(k, list, moreButton) {
+  const add = (s, main) => (k.over?.[s] === 'more' ? '<span class="soft small">더 넣는 중</span>' : moreButton(k, { s }, false, main));
+  return `<div class="fix"><h3>보충 추천</h3>${!list ? '<p class="soft">아직 푼 문제가 적어요. 한 계산을 세 문제 넘게 풀면 추천이 나와요.</p>' : !list.length ? '<p>모두 잘하고 있어요. 추천할 보충이 없어요.</p>'
+    : list.map((x) => `<article><div><b>${esc(byId[x.s].name)}</b><p>${x.n}문제 중 ${x.ok}문제를 한 번에 맞혔어요.${x.slip ? ` ${esc(MISTAKES[x.slip][0])} 실수가 있어요. ${x.how}` : ''}${x.few ? ' <span class="soft">아직 푼 문제가 적으니 조금 더 지켜봐 주세요.</span>' : ''}</p></div>${add(x.s, true)}
+      ${x.first ? `<div><p>먼저 <b>${esc(byId[x.first].name)}</b>부터 다시 풀어 보면 좋아요.</p></div>${add(x.first)}` : ''}</article>`).join('')}</div>`;
 }
 export function bindCard(T, k, { call, draw, open, settings, newTest }) {
   const save = () => { scrollTo(0, 0); };

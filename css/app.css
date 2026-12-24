@@ -199,6 +199,7 @@ dialog form{display:grid;gap:18px;padding:24px}
 .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 40px}.cards>section{display:grid;gap:12px;align-content:start;border-top:2px solid var(--ink);padding-top:14px}.cards .span{grid-column:1/-1}
 .need article{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:4px 16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .facts{display:grid;grid-template-columns:repeat(4,auto);gap:8px 16px;justify-content:space-between;margin:0}.facts dt{font-size:14px;color:var(--soft)}.facts dd{margin:0;font-size:20px;font-weight:750}
+.fix{border-top:1px solid var(--line);margin-top:8px;padding-top:16px}.fix h3{font-size:18px;font-weight:750;margin-bottom:4px}.fix article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.fix article:last-child{border:0}.fix article p{font-size:15px}
 .bars.one{grid-template-columns:1fr}
 .legend{display:flex;gap:18px;font-size:14px;color:var(--soft)}.legend span::before{content:'';display:inline-block;width:20px;margin-right:7px;vertical-align:middle;border-top:3px solid var(--main)}.legend .avg::before{border-top:2px dashed var(--soft)}
 .chart{position:relative;min-height:260px;touch-action:pan-y}.chart svg{display:block;position:absolute;overflow:visible}.chart .grid{stroke:var(--line)}.chart .hair{stroke:var(--soft)}.chart .hair[hidden]{display:none}

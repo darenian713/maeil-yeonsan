@@ -166,3 +166,12 @@ test('정답 풀이의 표시: 받아내림은 빗금과 작은 수, 받아올�
   st = of({ s: 's8', op: '÷', a: 416, b: 9 }); assert.deepEqual(st.map((x) => show(x.before)).filter((x) => x.length), [['1,1:/3', '1,2:10']]);
   for (let k = 0, rng = rngOf('mk'); k < 3000; k++) { const p = makeProblem(['r1', 's2', 's14', 's15', 's8', 's11', 's26'][k % 7], rng); for (const x of stepsOf(buildModel(p), p)) for (const z of [...(x.before || []), ...Object.values(x.after || {}).flat()]) assert.ok(/^\d+$/.test(z.t) && z.c >= 0 && z.r >= 0, JSON.stringify([p, z])); }
 });
+
+test('보충 추천: 80%보다 낮은 계산을 낮은 것부터, 다 잘하면 빈 목록, 자료가 적으면 null', async () => {
+  const { remedy } = await import('../js/practice.js'), R = (n, ok, m = {}) => ({ n, ok, m });
+  assert.equal(remedy({}), null); assert.equal(remedy({ s9: R(2, 0) }), null); assert.deepEqual(remedy({ s9: R(5, 4), s10: R(9, 9) }), []);
+  const r = remedy({ s9: R(5, 3, { carry: 2, times: 1 }), s10: R(9, 9), s11: R(8, 6), s12: R(16, 16), s6: R(4, 1, { times: 3 }), s14: R(9, 6) });
+  assert.deepEqual(r.map((x) => x.s), ['s6', 's9', 's14']); assert.deepEqual(r.map((x) => x.first), ['r2', 's6', 'r1']); assert.deepEqual(r.map((x) => x.few), [true, true, false]);
+  assert.match(r[1].how, /받아올린 수/); assert.equal(remedy({ s11: R(4, 3, { quo: 1 }), s10: R(9, 9) })[0].first, null); // 앞 계산을 잘하면 돌아가지 않는다
+  for (const k of Object.keys(MISTAKES)) assert.ok(remedy({ s9: R(3, 0, { [k]: 1 }) })[0].how, k);
+});

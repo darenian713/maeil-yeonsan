@@ -60,7 +60,7 @@ async function open(no) {
   if (busy()) return;
   try { const rec = await call('record', { no }); Object.assign(T, { rec, card: no, tab: 'kids', test: null }); draw(); scrollTo(0, 0); } catch { /* 알림은 call이 띄운다 */ }
 }
-const moreButton = (k, x, good) => { const s = byId[x.s]; return `<button class="btn ${good ? '' : 'main'}" data-more="${Number(k.no)}" data-s="${x.s}" data-to="${good ? '' : 'more'}" aria-label="${Number(k.no)}번 ${esc(k.name)}, ${esc(s.name)} ${good ? '그만 더 넣기' : '더 넣기'}">${good ? '그만 더 넣기' : '더 넣기'}</button>`; };
+const moreButton = (k, x, good, main = !good) => { const s = byId[x.s]; return `<button class="btn ${main ? 'main' : ''}" data-more="${Number(k.no)}" data-s="${x.s}" data-to="${good ? '' : 'more'}" aria-label="${Number(k.no)}번 ${esc(k.name)}, ${esc(s.name)} ${good ? '그만 더 넣기' : '더 넣기'}">${good ? '그만 더 넣기' : '더 넣기'}</button>`; };
 const HELP = { call: (...a) => call(...a), draw: () => draw(), open, settings: (k) => kid(k), adviceOf: (k) => adviceOf(k), moreButton, newTest: () => { T.tab = 'tests'; draw(); $('#test-new').click(); } };
 function draw() {
   const y = scrollY;
