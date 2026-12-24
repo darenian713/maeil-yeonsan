@@ -66,7 +66,7 @@ function draw() {
   const y = scrollY;
   app().innerHTML = `<div class="bar"><strong>매일 연산 <span class="soft">${esc(T.cls.name)}</span></strong>
     <div class="tabs" role="tablist"><button role="tab" data-tab="pick" aria-selected="${T.tab === 'pick'}">문제 고르기</button><button role="tab" data-tab="kids" aria-selected="${T.tab === 'kids'}">학생</button><button role="tab" data-tab="tests" aria-selected="${T.tab === 'tests'}">단원평가</button></div>
-    <button class="link" id="out">로그아웃</button></div><main class="work">${T.old ? OLD : ''}${T.tab === 'pick' ? pickView() : T.tab === 'tests' ? testsView(T) : who() ? cardView(T, who(), HELP) : kidsView()}</main>`;
+    <button class="link" id="out">로그아웃</button></div><main class="work">${T.old ? OLD : ''}${T.tab === 'pick' ? pickView() : T.tab === 'tests' ? testsView(T) : who() ? cardView(T, who(), HELP) : kidsView()}<footer class="by">만든이: 진보연 / <a href="mailto:darenian713@gmail.com">darenian713@gmail.com</a></footer></main>`;
   $$('[data-tab]').forEach((b) => { b.onclick = () => { if (busy()) return; T.tab = b.dataset.tab; T.card = null; T.test = null; draw(); scrollTo(0, 0); }; });
   $('#out').onclick = () => { if (busy()) return; if (changed()) { toast('저장하지 않은 것이 있어요. 저장하거나 되돌린 뒤 로그아웃해요.'); return; } mem.set('teacher', null); T.token = null; login(); };
   if (T.tab === 'pick') bindPick(); else if (T.tab === 'tests') bindTests(T, HELP); else if (who()) { bindMore(); bindCard(T, who(), HELP); } else bindKids();
