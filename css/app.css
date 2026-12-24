@@ -106,7 +106,9 @@ button:disabled{cursor:default}
 .ways{margin:0;padding:0;list-style:none;overflow:auto;max-height:min(56vh,440px);display:grid;align-content:start;font-size:18px;line-height:1.45;font-weight:600}
 .ways li{padding:10px 2px;border-bottom:1px solid var(--line)}.ways small{display:block;font-size:15px;font-weight:500;color:var(--soft)}.ways .now{color:var(--main);font-weight:750}.ways .end{font-size:22px;font-weight:750;border:0}
 .told .pad{display:none}.told{justify-content:flex-start}.told .fb{min-height:0}.told .ways{max-height:max(180px,calc(100dvh - 330px))}.fb .btn{background:var(--bg)}.fb .btn.main{background:var(--main)}
-.bd.noted{--z:min(78px,calc(94cqw/var(--w)),calc(94cqh/(var(--r) + .5)));padding-top:calc(var(--z)*.5)}
+.bd.room.noted,#bd .bd.room{--up:.5;--z:min(78px,calc(94cqw/var(--w)),calc(97cqh/(var(--r) + var(--up))));padding-top:calc(var(--z)*var(--up))}
+/* 푸는 화면: 받아올림과 받아내림을 메모 펜으로 쓸 자리를 숫자 한 칸 넘게 비운다 */
+#bd .bd.room{--up:1.15}
 .mk{justify-self:center;align-self:start;margin-top:calc(var(--z)*-.4);font-size:calc(var(--z)*.36);line-height:1;font-weight:750;color:var(--ink-red);font-variant-numeric:tabular-nums;z-index:2;pointer-events:none}
 .mk.in{justify-self:end;margin:calc(var(--z)*.05) calc(var(--z)*.08) 0 0;font-size:calc(var(--z)*.27)}
 .cut{align-self:center;justify-self:center;width:calc(var(--z)*.62);height:max(2px,calc(var(--z)*.045));background:var(--ink-red);transform:rotate(-52deg);border-radius:9px;z-index:2;pointer-events:none}
